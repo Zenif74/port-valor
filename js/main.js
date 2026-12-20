@@ -413,7 +413,9 @@ function render() {
 }
 
 // ---------- world reset / population ----------
-function spawnParked() { for (const s of parkSpots) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }
+// about 72% of parking spaces hold a car (was every space; ~238 cars, 63% of the original 375): a fixed hash per space keeps the same cars on every reset
+const PARK_FILL = 0.72;
+function spawnParked() { parkSpots.forEach((s, i) => { if (((i * 2654435761) >>> 0) % 1000 < PARK_FILL * 1000) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }); }
 function resetWorld() {
   shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;

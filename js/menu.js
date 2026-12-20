@@ -61,17 +61,23 @@ function helpPanel() {
   <dt>Left thumb</dt><dd>Move. Push fully to sprint. In a car, point where you want to drive.</dd>
   <dt>Right thumb</dt><dd>Aim. Push past the dashed ring to fire. Aim assist locks onto threats.</dd>
   <dt>HIJACK</dt><dd>Appears near a car. Drags the driver out.</dd>
+  <dt>EXIT while driving</dt><dd>Over walking pace, you bail out and tumble. The car keeps rolling.</dd>
+  <dt>Minimap</dt><dd>Tap it for the full map. Tap the map to set a waypoint, tap a marker for details.</dd>
+  <dt>Gun store door</dt><dd>Tap TAP TO ENTER GUN STORE (or SHOP) to buy guns and ammo.</dd>
   <dt>DRIFT · BRAKE</dt><dd>Handbrake and brake or reverse.</dd>
   <dt>Weapon box</dt><dd>Tap it, then tap a weapon on the wheel.</dd>
   <dt>II</dt><dd>Pause, next to the minimap.</dd></dl></div>
   <div><h3>Keyboard and mouse</h3><dl>
   <dt>W A S D</dt><dd>Walk or drive. Shift sprints, Space is the handbrake.</dd>
   <dt>Mouse</dt><dd>Aim and shoot, drive-bys too.</dd>
-  <dt>F or E</dt><dd>Enter, hijack or get out.</dd>
+  <dt>F or E</dt><dd>Enter, hijack or get out. Press it at speed to bail out of a moving car.</dd>
+  <dt>Click the minimap</dt><dd>Full map: click to set a waypoint, drag to pan, scroll to zoom.</dd>
+  <dt>F at a gun store</dt><dd>Walk up to the door and press F to buy guns and ammo.</dd>
+  <dt>0 · \`</dt><dd>Fists. You start unarmed; punches knock people down.</dd>
   <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
   <dt>H · G · Q</dt><dd>Horn, police siren, radio station.</dd>
   <dt>+ − · M · Esc</dt><dd>Zoom, mute, pause.</dd></dl></div></div>
-  <p class="note">Shooting people or police raises your wanted level, up to five stars. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story mission.</p>`;
+  <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>`;
 }
 function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); }
 function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
@@ -117,7 +123,7 @@ $('ui').addEventListener('click', e => {
   if (segEl) {
     const key = segEl.dataset.set; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
     SET[key] = v; saveSettings(); SND.ui();
-    if (key === 'gfx') { if (v === 'auto') setQuality(IS_IOS || IS_TOUCH ? 'medium' : 'high'); else setQuality(v); }
+    if (key === 'gfx') { if (v === 'auto') setQuality(autoQuality()); else setQuality(v); }
     setPanel(UI.panel); return;
   }
   const k = b.dataset.k;

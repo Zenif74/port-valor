@@ -14,9 +14,14 @@ const PRESETS = {
   medium: { name: 'Medium', dpr: 1.25, minRS: 0.7, chunkS: 0.75, chunkMax: 16, chunkBudget: 2, ped: 0.8, car: 0.82, parts: 900, fancy: true, windows: false, voices: 24, verb: 2 },
   high: { name: 'High', dpr: 1.5, minRS: 0.8, chunkS: 1, chunkMax: 22, chunkBudget: 3, ped: 1, car: 1, parts: 1800, fancy: true, windows: true, voices: 32, verb: 2.6 },
 };
-let qName = SET.gfx === 'auto' ? (IS_IOS || IS_TOUCH ? 'medium' : 'high') : SET.gfx;
+// Low-end profile: iOS, touch tablets and devices reporting 4 GB or less get Low under Auto (dpr 1, half-res
+// chunks, 12 cached chunks ≈ 13 MB, fewer peds and particles). Auto never picks High there.
+const LOW_END = IS_IOS || IS_TOUCH || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
+function autoQuality() { return LOW_END ? 'low' : 'high'; }
+let qName = SET.gfx === 'auto' ? autoQuality() : SET.gfx;
 let Q = PRESETS[qName];
 let RS = 1; // adaptive render scale (auto quality only)
+const RS_MAX = 1; // adaptive resolution only ever climbs back to the preset's starting scale, never above it; quality presets only step down
 function setQuality(name) {
   qName = name; Q = PRESETS[name]; RS = 1;
   if (typeof chunkCache !== 'undefined') chunkCache.clear();
@@ -45,7 +50,7 @@ function perfTick(rdt) {
     if (RS > Q.minRS + 0.01) { RS = Math.max(Q.minRS, RS - 0.12); resize(); }
     else if (qName === 'high') setQuality('medium');
     else if (qName === 'medium') setQuality('low');
-  } else if (PERF.fastT >= 8 && RS < 1) { PERF.fastT = 0; RS = Math.min(1, RS + 0.08); resize(); }
+  } else if (PERF.fastT >= 8 && RS < RS_MAX) { PERF.fastT = 0; RS = Math.min(RS_MAX, RS + 0.08); resize(); }
 }
 
 const TAU = Math.PI * 2, PI = Math.PI;

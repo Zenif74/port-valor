@@ -229,3 +229,64 @@ carrying out the master implementation prompt. Newest entries are appended at th
   Future contacts are not shown as locked blips (optional in the brief; skipped to keep the minimap
   readable since all future contacts share the two existing contact spots).
 - Title tag now reads "Downtown · Uptown · Suburbs · Coast".
+
+## Phase 7 — Low-end iPad performance pass
+
+- **Auto picks Low on low-end devices** (`autoQuality()` in core.js): iOS (including iPadOS reporting
+  as Mac with touch), coarse-pointer touch devices, and anything reporting `navigator.deviceMemory`
+  ≤ 4 GB. Low = `dpr 1`, `chunkS 0.5`, `chunkMax 12` (≈13 MB of chunk cache), `ped 0.55`,
+  `parts 420`. Everything else keeps High under Auto. Choosing Auto again in Settings uses the same
+  function (it used to pick Medium on iOS). A player can still pick High by hand.
+- **Adaptive resolution** can only step down (to the preset's `minRS`) and climb back to the preset's
+  starting scale (`RS_MAX = 1`), never above it; the adaptive loop never steps a preset *up*. Verified
+  with an iPad user agent and devicePixelRatio 2: Low, canvas 1024×768 (DPR 1), after forced slow
+  frames RS 0.65, after forced fast frames back to exactly 1.00, still Low.
+- **Parked cars**: `PARK_FILL = 0.72` with a fixed per-space hash, so the same spaces are filled on
+  every reset. 238 parked cars from 330 spaces, which is 63% of the original 375 (the brief's 60–70%).
+  The world has 330 spaces rather than 375 after Phase 3–4 (forced blocks, the gun stores, beach lots
+  at 28%). Traffic targets (`[30, 24, 15] × Q.car`) and police dispatch are unchanged.
+- **Context loss** (tests run by dispatching the events, since Chromium cannot be made to really lose
+  a 2D context on demand): main canvas lost → restored rebuilds textures, sprites and all registered
+  caches with no errors; every chunk canvas and the minimap marked lost are rebuilt on the next frame;
+  the full map's 2× canvas is rebuilt when lost while open; a restore while the gun store is open
+  keeps the menu working.
+- **Measurements** (desktop Chromium, Low, 1024×768, JS ms per frame, mean/p95, 6 spots per district):
+
+  | Build | Downtown | Uptown | Suburbs | Coast | Parked | All cars | Active cars |
+  |---|---|---|---|---|---|---|---|
+  | Phase 6 | 1.29–1.33 / 1.80 | 1.08–1.10 / 1.46 | 1.17–1.34 / 1.6–1.9 | 1.03–1.05 / 1.40 | 330 | 343 | 41 |
+  | Phase 7 | 1.31 / 1.87 | 1.02 / 1.35 | 1.09 / 1.52 | 0.82 / 1.10 | 238 | 254 | 36 |
+
+  Desktop JS time is not where parked cars cost most; the saving that matters on an iPad is memory
+  and GC (92 fewer car objects resident) plus Low's smaller chunk cache. **Desktop-to-iPad
+  extrapolation of frame rate is not possible** from these numbers: the iPad's GPU compositing,
+  canvas rasterisation and thermal throttling are not measured here. iPad-unverified.
+- **How to play** documents: tap the minimap for the full map, the gun store door, bailing out by
+  exiting while driving, fists as the default weapon (touch and keyboard columns). The help note no
+  longer says "wanted level" (now "wanted stars"), so no user-facing text uses the word "level".
+- One headless Chromium renderer crash happened once at page start during the regression run; it did
+  not reproduce in three reruns or in any other test. Noted, not explained.
+
+## Known limitations (iPad-unverified)
+
+Everything was verified in desktop Chromium through Playwright only. Not verified on an iPad:
+
+- **Audio unlock on first gesture** (Web Audio resume on the first touch in Safari).
+- **Touch feel**: stick sizes, the SHOP / EXIT buttons, tapping the minimap, dragging the full map
+  (tested with Playwright touch emulation, not fingers), the gun store prompt as a tap target.
+- **Actual frame rate** on a low-end iPad, and whether Low plus 72% parked cars is enough; adaptive
+  resolution behaviour under real thermal throttling.
+- **Fullscreen API** (Safari's partial support; the button only appears when the API exists).
+- **Real canvas context loss**: only simulated with dispatched events; Safari's actual eviction
+  timing and whether `contextrestored` fires as expected are unverified.
+- **Memory**: the ≈13 MB chunk cache, the 600×597 minimap and the 1200×1190 full-map canvas (built
+  only while the map is open) are estimates from canvas sizes, not measured on an iPad.
+- **Mission state is not restored after a tab close**: money, owned guns and completed chapters are
+  saved, but a chapter in progress restarts from its contact.
+- **Free-roam guns are not saved** across sessions (only `pv.free.money`, per the brief).
+- **Ocean Blvd has no AI traffic**: the car AI is grid-based, so the coastal road only carries the
+  player and chasing police.
+- **Google Font**: if Anton fails to load the canvas text falls back to Impact / system condensed
+  fonts; the look of the fallback on iPad is unverified.
+- **Deploys**: no phase was deployed from this session; `./deploy.sh` is blocked by the agent's
+  permission mode until `Bash(./deploy.sh)` is on the project's allow list, or it is run by hand.
