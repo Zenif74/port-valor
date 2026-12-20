@@ -69,7 +69,7 @@ function drawMinimap() {
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
   ctx.fillStyle = '#2f5f7e'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
   const zoom = 1.25;
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -f.x * MMS, -f.y * MMS); ctx.restore();
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -(f.x - WX0) * MMS, -f.y * MMS); ctx.restore();
   const M = (x, y) => [cx + (x - f.x) * MMS * zoom, cy + (y - f.y) * MMS * zoom];
   // search zone
   if (wanted > 0 && seenT > 1.5) {
@@ -191,7 +191,7 @@ function drawHUD() {
   if (STORY.cut) { drawStoryHUD(); return; }
   drawMinimap(); drawWeaponPanel(); drawPauseBtn();
   // location: bottom-right on desktop, under the minimap on touch
-  const f = player.inCar || player, dname = DNAMES[distAt(f.x, f.y)];
+  const f = player.inCar || player, dname = areaName(f.x, f.y);
   if (dname !== areaLabel.text) { areaLabel.text = dname; areaLabel.t = 4; }
   if (areaLabel.t > 0) areaLabel.t -= hudDt;
   const st = streetName(f.x, f.y), mR = mmR();

@@ -392,7 +392,7 @@ function render() {
   for (const p of peds) if (p.state === 'dragged') drawPed(p);
   if (!player.under && !player.hidden && !player.dead) drawPed(player);
   // buildings
-  gridQ(BG, vx0 - 400, vy0 - 400, vx1 + 400, vy1 + 400, tmpVis);
+  gridQ(BG, vx0 - 460, vy0 - 460, vx1 + 400, vy1 + 400, tmpVis); // tall towers throw shadows ~0.42 H to the south-east
   drawShadows(tmpVis);
   drawHeliShadow();
   drawLamps(vx0, vy0, vx1, vy1, cx, cy);

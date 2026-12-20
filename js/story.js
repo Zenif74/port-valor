@@ -28,6 +28,8 @@ const LOC = {
   lot: side(2, 5, 'n', 0.5),
   plaza: side(6, 5, 'n', 0.5), suv: { x: (XS[6] + XS[7]) / 2 + 90, y: YS[5] + LANE, a: 0 }, escape: { x: XS[11], y: YS[13] },
 };
+// pin the blocks that dialogue names, so the world matches the story (world.js reads these in genWorld)
+forceBlock(2, 11, 'garage'); forceBlock(6, 1, 'diner'); forceBlock(9, 0, 'laundromat'); forceBlock(2, 5, 'lot'); forceBlock(6, 5, 'plaza');
 const MISSIONS = [
   { id: 'welcome', title: 'Welcome Home', who: 'dez', at: LOC.garage, area: 'Suburbs', reward: 300,
     intro: [['nar', 'Six years ago Cal Reyes left Port Valor with a bus ticket and a grudge.'], ['nar', 'Now his cousin Dez has sent one message: "Come home. I need you."'],

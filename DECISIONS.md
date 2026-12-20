@@ -98,3 +98,59 @@ carrying out the master implementation prompt. Newest entries are appended at th
   car through `hitPedByCar`. During the tumble itself the player is in a sequence, so (as during
   hijacks) cars and bullets skip them for that ~1 s.
 - `player.roll` is reset by respawn, world reset and story retry.
+
+## Phase 3 — World reshape: coast and dense downtown
+
+- **forceBlock registry** (`forceBlock(bi, bj, kind)`, `forcedAt(b)` in world.js). story.js pins the
+  blocks its dialogue names, before `genWorld` runs: (2,11) `garage` (DEZ AUTO, forecourt on the north
+  side, houses behind), (6,1) `diner` (MARTA'S DINER with lots either side), (9,0) `laundromat`
+  (LAUNDROMAT storefront mid-block on Ridge Ave), (2,5) `lot`, (6,5) `plaza`. No LOC moved (D5).
+  The docks LOC (Harbor Ave × Elm St) now sits at the head of a real harbor. `genGunBlock` exists as
+  a placeholder until Phase 4 forces any store.
+- **Coast is pure functions of (x, y)**: `shoreX(y)`, `beachW(y)`, `roadX(y)`, `isWater`, `isSand`,
+  `isLand`, `inHarbor`, `onPier`. The road grid is untouched; only the west boundary changed.
+  - The world's west edge moved from x = 0 to **WX0 = −1000** (open ocean past the beach). The
+    minimap prerender MM grows from 525 to 600 px wide (≈ +14% memory, ~60 KB) and is drawn with a
+    `WX0` offset.
+  - Harbor: a 660-unit dock basin cut in at the docks, concrete aprons with container stacks, three
+    finger piers with moored boats, bollards on the quay.
+  - Ocean Blvd: a coastal road following the shore (north run Alder St → Elm St, south run Willow St →
+    Shore St) with connectors into the grid at Alder, 2nd, 6th, Elm, Willow and Shore. **AI traffic
+    does not use it** (the car AI is grid-based); the player can drive it and cops chase on it.
+  - Beachfront: boardwalk, pleasure pier with a bait shop at 3rd St, lifeguard towers, umbrellas,
+    towels, palms (new procedural `PALM_SPR`, rebuilt on context loss like the tree sprites), beach
+    parking lots, pastel beachfront shops and apartments, palm lawns, boulevard lamps.
+  - Water collision: `waterPush` inside `worldPush` (shore pushes back to land, quay walls, pier rails;
+    piers are walkable). Random filler trees no longer land in the coast strip.
+  - HUD area label uses `areaName` (HARBOR / VALOR BEACH on the coast); street names Ocean Blvd,
+    Valor Beach, Harbor Quay.
+- **Mega-towers** at downtown blocks (5,5) (4,6) (6,6) (5,7) (7,5) (3,7), six silhouettes: stepped
+  glass with spire, twin slabs on a podium, stone slab with helipad, needle (H 1000, spire 150),
+  offset L, wedding cake. No new building kind: they are stacks of `tower`/`glass` sections, each a
+  normal building with a new optional `z0` (wall base height), so upper sections start their walls at
+  the podium roof. Max H is 1000 (roof scale 2.0×); spires are drawn as a mast above the roof only.
+  Extras: logo band under the crown, brighter roof glass, a faint sheen on lit faces when `Q.fancy`,
+  blinking aircraft light. Shadows already scale with H (0.42 H); the building query margin on the
+  north-west was widened from 400 to 460 so long shadows from off-screen towers still show.
+- **Denser, mixed downtown**: more buildings per row (2–4), more two-row blocks, glass share 38%,
+  fewer random plazas (5%) and lots (11%), parking booth on lots.
+- **Roof signs** (`b.sign`): a text plate drawn on the roof for named places (diner, laundromat,
+  garage, bait shop).
+- **Frame time** (desktop Chromium 1024×768, JS time per frame, mean/p95 ms, averaged over 6 fixed
+  spots per district, Phase 2 build vs Phase 3 build):
+
+  | Preset | Downtown | Uptown | Suburbs | Coast |
+  |---|---|---|---|---|
+  | Low, before | 1.36/1.77 | 1.10/1.40 | 1.31/1.78 | 0.87/1.17 |
+  | Low, after | 1.43/1.82 | 1.22/1.60 | 1.32/1.88 | 1.05/1.38 |
+  | High, before | 1.86/2.30 | 3.04/3.62 | 1.45/1.87 | 1.05/1.27 |
+  | High, after | 1.68/2.02 | 2.67/3.03 | 1.25/1.48 | 1.17/1.42 |
+
+  Within 15% everywhere except the **coast on Low (+21%, +0.18 ms)**. Deviation, accepted: the coast
+  used to be an empty strip of grass and water, and the extra cost is the new content there (parked
+  cars, shops, palms); it is still the cheapest district. Beach lots fill only 28% of their spaces to
+  keep it down, and Phase 7's parked-car cut applies there too. The uptown blocks also re-rolled their
+  content because the RNG stream shifted, so per-spot comparisons are noisy; the district averages
+  are the fair comparison.
+- **Expected visual change**: every block after the first forced one re-rolls (the seeded stream
+  advances differently), so the city differs from Phase 2's everywhere, deterministically.

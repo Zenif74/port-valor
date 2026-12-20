@@ -129,9 +129,9 @@ for (const k of ['gravel', 'tar']) PAT[k] = ctx.createPattern(TEX[k], 'repeat');
 buildTextures();
 
 // ---------- tree sprites ----------
-const TREE_SPR = [];
+const TREE_SPR = [], PALM_SPR = [];
 function buildTreeSprites() {
-  TREE_SPR.length = 0;
+  TREE_SPR.length = 0; PALM_SPR.length = 0;
   const hues = [[105, 42], [95, 46], [118, 38], [88, 50], [125, 34], [100, 40], [80, 52], [30, 62]];
   for (let v = 0; v < hues.length; v++) {
     const R = 28, sz = R * 2 + 12, c = mkCanvas(sz, sz), g = c.getContext('2d'), cx = sz / 2;
@@ -140,6 +140,19 @@ function buildTreeSprites() {
     for (let k = 0; k < 46; k++) { const a = Math.random() * TAU, d = Math.random() * R * 0.75, r = R * rand(0.14, 0.28); g.fillStyle = `hsl(${h + rand(-6, 6)},${s}%,${rand(22, 31)}%)`; circ(g, cx + Math.cos(a) * d - 2, cx + Math.sin(a) * d - 2, r); g.fill(); }
     for (let k = 0; k < 34; k++) { const a = Math.random() * TAU, d = Math.random() * R * 0.6, r = R * rand(0.08, 0.17); g.fillStyle = `hsla(${h + 8},${s + 6}%,${rand(36, 46)}%,.85)`; circ(g, cx + Math.cos(a) * d - R * 0.22, cx + Math.sin(a) * d - R * 0.22, r); g.fill(); }
     TREE_SPR.push(c);
+  }
+  // palms: long fronds radiating from a crown, seen from above
+  for (let v = 0; v < 3; v++) {
+    const R = 30, sz = R * 2 + 12, c = mkCanvas(sz, sz), g = c.getContext('2d'), cx = sz / 2, n = 8 + v;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * TAU + Math.random() * 0.3, L = R * rand(0.8, 1), w = rand(4.5, 6.5), h = 92 + v * 6 + Math.random() * 10;
+      g.save(); g.translate(cx, cx); g.rotate(a);
+      g.fillStyle = `hsl(${h},42%,${rand(20, 26)}%)`; g.beginPath(); g.moveTo(2, 0); g.quadraticCurveTo(L * 0.5, -w * 1.4, L, 0); g.quadraticCurveTo(L * 0.5, w * 1.4, 2, 0); g.fill();
+      g.strokeStyle = `hsla(${h + 6},50%,40%,.8)`; g.lineWidth = 1; g.beginPath(); g.moveTo(2, 0); g.quadraticCurveTo(L * 0.5, -1.5, L - 2, 0); g.stroke();
+      g.restore();
+    }
+    g.fillStyle = '#6b5232'; circ(g, cx, cx, 4.2); g.fill(); g.fillStyle = '#8a6c42'; circ(g, cx - 1, cx - 1, 2); g.fill();
+    PALM_SPR.push(c);
   }
 }
 buildTreeSprites();

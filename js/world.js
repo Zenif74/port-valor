@@ -10,6 +10,52 @@ const STS = ['Alder St', 'Birch St', 'Cedar St', '1st St', '2nd St', '3rd St', '
 const DNAMES = ['DOWNTOWN', 'UPTOWN', 'SUBURBS'];
 const DIRS = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
 
+// ---------- coast: pure shape functions of (x, y) ----------
+// Ocean lies west of a curved shoreline; the road grid (XS/YS) is untouched. A rectangular dock basin cuts in from
+// the west at the docks (Harbor Ave x 6th St... YS[12]); finger piers stick out into it, and a pleasure pier into the ocean.
+const WX0 = -1000; // west edge of the playable world (open ocean beyond the beach)
+const HARBOR = { y0: YS[12] - 330, y1: YS[12] + 330, x1: 40 };
+const PIERS = []; // walkable decks over water: { x, y, w, h }
+function shoreX(y) { return -600 + 120 * Math.sin(y * 0.0009 + 0.5) + 45 * Math.sin(y * 0.0027 + 1.7); }
+function beachW(y) { return 170 + 30 * Math.sin(y * 0.0017 + 0.3); }
+function roadX(y) { return shoreX(y) + beachW(y) + 22 + 34; } // centre of the coastal road (boardwalk is 22 wide, road 68)
+function inHarbor(x, y) { return x < HARBOR.x1 && y > HARBOR.y0 && y < HARBOR.y1; }
+function onPier(x, y) { for (const p of PIERS) if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return true; return false; }
+function isWater(x, y) { return (x < shoreX(y) || inHarbor(x, y) || x < WX0) && !onPier(x, y); }
+function isSand(x, y) { return !isWater(x, y) && x < shoreX(y) + beachW(y) && !(y > HARBOR.y0 - 120 && y < HARBOR.y1 + 120); }
+function isLand(x, y) { return !isWater(x, y); }
+function coastal(x) { return x < XS[0] - HR - SWK; }
+// push a circle out of the water: piers have rails, the shore and the quay walls push back toward land
+function waterPush(x, y, r) {
+  if (x - r > HARBOR.x1 + 2) return null;
+  for (const p of PIERS) if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+    if (x >= p.lx) return null; // the landward end of the deck rests on the quay or the beach
+    let px = 0, py = 0;
+    if (p.rails) { if (y - r < p.y) py = p.y + r - y; else if (y + r > p.y + p.h) py = p.y + p.h - r - y; }
+    if (!p.openW && x - r < p.x) px = p.x + r - x;
+    if (x + r > p.x + p.w && !(y >= p.e0 && y <= p.e1)) px = p.x + p.w - r - x;
+    return px || py ? [px, py] : null;
+  }
+  let px = 0, py = 0; const sx = shoreX(y);
+  if (x - r < sx) px = sx + r - x;
+  const nx = x + px;
+  if (nx - r < HARBOR.x1 && y + r > HARBOR.y0 && y - r < HARBOR.y1) {
+    const e = HARBOR.x1 + r - nx, n = y + r - HARBOR.y0, so = HARBOR.y1 - (y - r);
+    if (e <= n && e <= so) px += e; else if (n <= so) py -= n; else py += so;
+  }
+  return px || py ? [px, py] : null;
+}
+function areaName(x, y) {
+  if (coastal(x)) return y > HARBOR.y0 - 380 && y < HARBOR.y1 + 380 ? 'HARBOR' : 'VALOR BEACH';
+  return DNAMES[distAt(x, y)];
+}
+
+// ---------- forced blocks ----------
+// Named places (story LOCs, mega-towers, gun stores) pin a block to specific content; the district generators consult this.
+const FORCED = new Map();
+function forceBlock(bi, bj, kind) { FORCED.set(bi * 100 + bj, kind); }
+function forcedAt(b) { return FORCED.get(b.i * 100 + b.j) || null; }
+
 function rowDist(j) { const c = (YS[j] + YS[j + 1]) / 2; return c < 2400 ? 1 : c < 5100 ? 0 : 2; }
 function bIdx(arr, v) { let i = 0; while (i < arr.length - 2 && arr[i + 1] <= v) i++; return i; }
 function distAt(x, y) { return rowDist(bIdx(YS, y)); }
@@ -18,6 +64,11 @@ function lit(i, j) { return distAt(XS[i], YS[j]) !== 2; }
 function nodeValid(i, j) { return i >= 0 && j >= 0 && i < NX && j < NY; }
 function cornerPt(bi, bj, c) { return { x: (c === 0 || c === 3) ? XS[bi] + PO : XS[bi + 1] - PO, y: c < 2 ? YS[bj] + PO : YS[bj + 1] - PO }; }
 function streetName(x, y) {
+  if (x < XS[0] - HR - 4) {
+    if (y > HARBOR.y0 - 140 && y < HARBOR.y1 + 140) return 'Harbor Quay';
+    if (x < shoreX(y) + beachW(y) + 22) return 'Valor Beach';
+    if (Math.abs(x - roadX(y)) < 50) return 'Ocean Blvd';
+  }
   const i = nearIdx(XS, x), j = nearIdx(YS, y);
   return Math.abs(XS[i] - x) < Math.abs(YS[j] - y) ? AVES[i] : STS[j];
 }
@@ -30,6 +81,7 @@ function addB(x, y, w, h, H, kind, wall, roofc) {
   b.wc = [shade(wall, 0.06), shade(wall, -0.42), shade(wall, -0.12), shade(wall, -0.32)];
   genRoof(b); buildings.push(b); return b;
 }
+function addPalm(x, y, r) { trees.push({ x, y, r, v: Math.floor(seedR() * 3), rot: seedR() * TAU, palm: true, _q: 0 }); solids.push({ x, y, r: 3.5, _q: 0 }); }
 function addTree(x, y, r) { trees.push({ x, y, r, v: Math.floor(seedR() * (TREE_SPR.length - 1)) + (seedR() < 0.06 ? 1 : 0), rot: seedR() * TAU, _q: 0 }); solids.push({ x, y, r: Math.max(4, r * 0.22), _q: 0 }); }
 
 function genRoof(b) {
@@ -55,14 +107,14 @@ function genRoof(b) {
   }
 }
 
-function parkingLot(b, x, y, w, h) {
+function parkingLot(b, x, y, w, h, fill) {
   const g = { t: 'park', x, y, w, h, lines: [] }; const sw = 30, sd = 56, aisle = 60;
   let yy = y + 4, k = 0;
   while (yy + sd <= y + h - 2) {
     let xx = x + 8;
     for (; xx + sw <= x + w - 8; xx += sw) {
       g.lines.push([xx, yy, xx, yy + sd]);
-      if (seedR() < 0.55) parkSpots.push({ x: xx + sw / 2, y: yy + sd / 2, a: (k % 2 === 0 ? -PI / 2 : PI / 2) + (seedR() - 0.5) * 0.08 });
+      if (seedR() < (fill || 0.55)) parkSpots.push({ x: xx + sw / 2, y: yy + sd / 2, a: (k % 2 === 0 ? -PI / 2 : PI / 2) + (seedR() - 0.5) * 0.08 });
     }
     g.lines.push([xx, yy, xx, yy + sd]);
     yy += sd + (k % 2 === 0 ? aisle : 0); k++;
@@ -70,29 +122,41 @@ function parkingLot(b, x, y, w, h) {
   b.g.push(g);
 }
 
+function downtownPlaza(b) {
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  b.g.push({ t: 'plaza', x: b.x0, y: b.y0, w: W, h: H });
+  b.g.push({ t: 'fountain', x: cx, y: cy, r: 44 }); solids.push({ x: cx, y: cy, r: 46, _q: 0 });
+  for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.39; const tx = cx + Math.cos(a) * W * 0.38, ty = cy + Math.sin(a) * H * 0.36; b.g.push({ t: 'planter', x: tx, y: ty }); addTree(tx, ty, sr(15, 20)); }
+  for (let k = 0; k < 4; k++) { const a = k / 4 * TAU; props.push({ t: 'bench', x: cx + Math.cos(a) * 82, y: cy + Math.sin(a) * 72, a: a + PI / 2 }); }
+}
+function downtownLot(b) {
+  const W = b.x1 - b.x0, H = b.y1 - b.y0;
+  b.g.push({ t: 'asph', x: b.x0, y: b.y0, w: W, h: H });
+  parkingLot(b, b.x0 + 4, b.y0 + 34, W - 8, H - 38);
+  addB(b.x0 + W / 2 - 18, b.y0 + 4, 36, 24, 16, 'mid', '#d8c9a0', '#6b6b6b').sign = 'PARKING';
+}
 function genDowntown(b) {
   const W = b.x1 - b.x0, H = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const fk = forcedAt(b);
+  if (fk === 'plaza') { downtownPlaza(b); return; }
+  if (fk === 'lot') { downtownLot(b); return; }
+  if (fk === 'mega') { genMega(b); return; }
+  if (fk === 'gunstore') { genGunBlock(b); return; }
   const hf = 1 + Math.max(0, 1 - hyp(cx - 3500, cy - 3750) / 2600) * 1.0;
   const r = seedR();
-  if (r < 0.08) {
-    b.g.push({ t: 'plaza', x: b.x0, y: b.y0, w: W, h: H });
-    b.g.push({ t: 'fountain', x: cx, y: cy, r: 44 }); solids.push({ x: cx, y: cy, r: 46, _q: 0 });
-    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.39; const tx = cx + Math.cos(a) * W * 0.38, ty = cy + Math.sin(a) * H * 0.36; b.g.push({ t: 'planter', x: tx, y: ty }); addTree(tx, ty, sr(15, 20)); }
-    for (let k = 0; k < 4; k++) { const a = k / 4 * TAU; props.push({ t: 'bench', x: cx + Math.cos(a) * 82, y: cy + Math.sin(a) * 72, a: a + PI / 2 }); }
-  } else if (r < 0.18) {
-    b.g.push({ t: 'asph', x: b.x0, y: b.y0, w: W, h: H });
-    parkingLot(b, b.x0 + 4, b.y0 + 4, W - 8, H - 8);
-  } else {
+  if (r < 0.05) downtownPlaza(b);
+  else if (r < 0.11) downtownLot(b);
+  else { // dense, mixed: 2-4 towers across, often two rows deep
     b.g.push({ t: 'conc', x: b.x0, y: b.y0, w: W, h: H });
-    const n = spick([1, 2, 2, 3, 3, 3]); const ws = []; let tot = 0;
+    const n = spick([2, 2, 3, 3, 3, 4]); const ws = []; let tot = 0;
     for (let k = 0; k < n; k++) { const v = sr(0.6, 1.4); ws.push(v); tot += v; }
     const gap = 14; let x = b.x0;
     for (let k = 0; k < n; k++) {
       const w = (W - gap * (n - 1)) * ws[k] / tot;
-      const rows = (H > 300 && seedR() < 0.65) ? 2 : 1, rh = (H - (rows - 1) * gap) / rows;
+      const rows = (H > 300 && seedR() < 0.75) || seedR() < 0.25 ? 2 : 1, rh = (H - (rows - 1) * gap) / rows;
       for (let q = 0; q < rows; q++) {
-        const y = b.y0 + q * (rh + gap), ins = sr(2, 8), glass = seedR() < 0.33;
-        const Hh = clamp(sr(90, 300) * hf * (rows === 2 ? 0.85 : 1), 70, 520);
+        const y = b.y0 + q * (rh + gap), ins = sr(2, 8), glass = seedR() < 0.38;
+        const Hh = clamp(sr(90, 320) * hf * (rows === 2 ? 0.85 : 1), 70, 560);
         const wall = glass ? spick(['#3f5f78', '#36556b', '#4b6d80', '#2e4a5f', '#5a7486', '#41606e']) : spick(['#a7abb1', '#c4bfb3', '#8b929b', '#d6d0c4', '#727a85', '#b3a48f', '#9c8f80', '#bcb6ad']);
         const roofc = glass ? spick(['#56687a', '#4b5e70', '#5f6f7c']) : spick(['#8c8e91', '#7b7e83', '#96928a', '#6f7377', '#85827b']);
         addB(x + ins, y + ins, w - ins * 2, rh - ins * 2, Hh, glass ? 'glass' : 'tower', wall, roofc);
@@ -103,8 +167,155 @@ function genDowntown(b) {
   }
 }
 
+// ---------- mega-towers ----------
+// Six fixed downtown blocks get 800-1000 tall towers. They extend the tower/glass kinds: stacked sections (b.z0 is the
+// height a section's walls start from), a podium, spires, helipads, logo bands. D_CAM=2000, so H=1000 draws the roof at 2x.
+const MEGA = [[5, 5, 0], [4, 6, 1], [6, 6, 2], [5, 7, 3], [7, 5, 4], [3, 7, 5]]; // bi, bj, silhouette style
+for (const m of MEGA) forceBlock(m[0], m[1], 'mega');
+function section(x, y, w, h, z0, H, kind, wall, roofc, extra) { const b = addB(x, y, w, h, H, kind, wall, roofc); b.z0 = z0; b.mega = H >= 700; if (extra) Object.assign(b, extra); return b; }
+function genMega(b) {
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, x0 = b.x0, y0 = b.y0, st = MEGA.find(m => m[0] === b.i && m[1] === b.j)[2];
+  b.g.push({ t: 'plaza', x: x0, y: y0, w: W, h: H });
+  const glass = spick(['#3d6f8f', '#2f6f7a', '#4b6f96', '#355a7a', '#3f6e86', '#2c5d84']), groof = shade(glass, 0.18);
+  const stone = spick(['#b9b4aa', '#9aa1ab', '#c9c2b4', '#8d939c']), sroof = shade(stone, -0.18);
+  const logo = spick(['#f2a83a', '#e04848', '#4fd1c5', '#f2f2f2', '#c77dff', '#73d873']);
+  const P = (ix, iy) => [x0 + ix, y0 + iy, W - ix * 2, H - iy * 2];
+  const top = { spire: 0, logo };
+  switch (st) {
+    case 0: { // stepped glass tower: podium, setback shaft, crown with spire
+      const a = P(8, 8), m = P(48, 32), t = P(100, 64);
+      section(...a, 0, 150, 'tower', stone, sroof); section(...m, 150, 580, 'glass', glass, groof);
+      section(...t, 580, 960, 'glass', shade(glass, 0.12), groof, { spire: 120, logo }); break;
+    }
+    case 1: { // twin slabs on a shared podium
+      const a = P(8, 8); section(...a, 0, 120, 'tower', stone, sroof);
+      const w = 150, h = H - 70;
+      section(x0 + 40, y0 + 35, w, h, 120, 900, 'glass', glass, groof, { spire: 70, logo });
+      section(x0 + W - 40 - w, y0 + 35, w, h, 120, 830, 'glass', shade(glass, -0.1), groof, { logo });
+      break;
+    }
+    case 2: { // stone slab with a helipad and a logo crown
+      const a = P(8, 8), m = P(56, 42); section(...a, 0, 90, 'tower', stone, sroof);
+      const t = section(...m, 90, 900, 'tower', stone, sroof, { logo });
+      t.det.length = 0; t.det.push({ t: 'heli', x: t.x + t.w / 2, y: t.y + t.h / 2, r: Math.min(t.w, t.h) * 0.36 }); break;
+    }
+    case 3: { // needle: a wide mall podium and a thin glass needle with a long spire
+      const a = P(8, 8); section(...a, 0, 200, 'tower', stone, sroof);
+      section(x0 + W / 2 - 72, y0 + H / 2 - 60, 144, 120, 200, 1000, 'glass', shade(glass, 0.15), groof, { spire: 150, logo }); break;
+    }
+    case 4: { // offset L: a mid slab on the west, the tall block on the east
+      section(x0 + 8, y0 + 8, W * 0.52, H - 16, 0, 420, 'tower', stone, sroof);
+      section(x0 + W * 0.45, y0 + 20, W * 0.5, H - 40, 0, 860, 'glass', glass, groof, { spire: 60, logo }); break;
+    }
+    default: { // wedding cake: four shrinking tiers
+      const tiers = [[8, 8, 180], [40, 26, 430], [76, 44, 700], [112, 62, 920]]; let z = 0;
+      tiers.forEach(([ix, iy, h], k) => { const bb = section(...P(ix, iy), z, h, k < 2 ? 'tower' : 'glass', k < 2 ? stone : glass, k < 2 ? sroof : groof, k === 3 ? { spire: 90, logo } : null); z = h; if (k === 3) bb.logo = logo; });
+    }
+  }
+  for (let k = 0; k < 4; k++) props.push({ t: 'bench', x: x0 + 24 + k * (W - 48) / 3, y: y0 + 4, a: 0 });
+}
+
+// gun store block: filled in by Phase 4; until a store is forced nothing calls it
+function genGunBlock(b) { downtownLot(b); }
+
+// ---------- coast generation ----------
+// The strip west of Harbor Ave: boardwalk, Ocean Blvd, beach props, the pleasure pier and the harbor aprons.
+// Its ground items live in COAST.g and are drawn by renderChunk like a block's.
+const COAST = { g: [], roads: [], walk: [] };
+function genCoast() {
+  const E = XS[0] - HR - SWK - 8, hb0 = HARBOR.y0 - 120, hb1 = HARBOR.y1 + 120;
+  const inHB = y => y > hb0 - 40 && y < hb1 + 40;
+  // Ocean Blvd: north run, south run, and connectors into the grid
+  const run = (ya, yb) => { const pts = [[XS[0] - HR + 20, ya], [roadX(ya), ya]]; for (let y = ya + 32; y < yb; y += 32) pts.push([roadX(y), y]); pts.push([roadX(yb), yb], [XS[0] - HR + 20, yb]); return pts; };
+  COAST.roads.push(run(YS[0], YS[11]), run(YS[13], YS[14]));
+  for (const j of [4, 8]) COAST.roads.push([[roadX(YS[j]), YS[j]], [XS[0] - HR + 20, YS[j]]]);
+  const conn = [0, 4, 8, 11, 13, 14].map(j => YS[j]);
+  // boardwalk
+  for (const [ya, yb] of [[-40, hb0 - 10], [hb1 + 10, WH + 40]]) { const pts = []; for (let y = ya; y <= yb; y += 32) pts.push([shoreX(y) + beachW(y) + 11, y]); COAST.walk.push(pts); }
+  // pleasure pier at 3rd St (YS[6]): a deck over the sand and the surf, a wider platform with a bait shop at the end
+  { const y = YS[6], sx = shoreX(y), L = 180, w = 36, pw = 96;
+    const plat = { x: sx - L - pw + 10, y: y - pw / 2, w: pw, h: pw, lx: 1e9, rails: true, openW: false, e0: y - w / 2, e1: y + w / 2 };
+    const deck = { x: sx - L, y: y - w / 2, w: L + beachW(y) * 0.6, h: w, lx: sx, rails: true, openW: true, e0: -1e9, e1: 1e9 };
+    PIERS.push(plat, deck);
+    COAST.g.push({ t: 'wood', x: deck.x, y: deck.y, w: deck.w, h: deck.h }, { t: 'wood', x: plat.x, y: plat.y, w: plat.w, h: plat.h });
+    addB(plat.x + 18, plat.y + 18, 46, 36, 22, 'mid', '#e7dcc4', '#3d7f9e').sign = 'BAIT';
+    for (let d = 30; d < L; d += 55) { props.push({ t: 'bench', x: sx - d, y: y - w / 2 + 5, a: 0 }); lamps.push({ x: sx - d - 20, y: y + w / 2 - 2, nx: 0, ny: -1, _q: 0 }); }
+  }
+  // harbor: finger piers into the basin, moored boats, container stacks on the aprons, bollards on the quay
+  for (const yy of [6330, 6550, 6770]) {
+    const p = { x: -260, y: yy - 20, w: HARBOR.x1 + 30 + 260, h: 40, lx: HARBOR.x1, rails: true, openW: false, e0: -1e9, e1: 1e9 };
+    PIERS.push(p); COAST.g.push({ t: 'wood', x: p.x, y: p.y, w: p.w, h: p.h });
+    for (let x = -230; x < 0; x += 70) { if (seedR() < 0.7) props.push({ t: 'boat', x: x + sr(-6, 6), y: yy + (seedR() < 0.5 ? -44 : 44), a: sr(-0.06, 0.06), c: spick(['#f2f2f0', '#e8e3d8', '#d23c3c', '#2f5f9e', '#f0c040']), L: sr(40, 58) }); }
+    props.push({ t: 'bollard', x: -250, y: yy - 16 }, { t: 'bollard', x: -250, y: yy + 16 });
+  }
+  for (let y = HARBOR.y0 + 20; y < HARBOR.y1; y += 50) props.push({ t: 'bollard', x: HARBOR.x1 + 6, y });
+  const cc = ['#b84a32', '#2f6fa0', '#3f8a4a', '#c79a2e', '#6a6f78', '#8a3f6a'];
+  for (const [ya, yb] of [[hb0 + 14, HARBOR.y0 - 18], [HARBOR.y1 + 18, hb1 - 14]]) {
+    for (let x = shoreX(ya) + 70; x + 64 < HARBOR.x1 - 30; x += 74) {
+      if (seedR() < 0.25) continue;
+      for (let y = ya; y + 24 <= yb; y += 30) if (seedR() < 0.8) addB(x, y, 64, 24, spick([22, 26, 48]), 'brown', spick(cc), spick(cc));
+    }
+  }
+  // the strip between Ocean Blvd and Harbor Ave: beach parking, beachfront shops and apartments, palm lawns
+  const pastel = ['#f2d7c4', '#cfe3e0', '#f4e6b8', '#e6c9d8', '#d8e6c8', '#f0efe6'];
+  for (const [ya, yb] of [[YS[0] + HR + 20, YS[11] - HR - 20], [YS[13] + HR + 20, YS[14] - HR - 20]]) {
+    let y = ya;
+    while (y < yb - 120) {
+      const near = conn.find(c => c > y - 1 && c < y + 380);
+      let len = Math.min(sr(260, 380), yb - y); if (near !== undefined && near - HR - 20 < y + len) len = near - HR - 20 - y;
+      if (len < 120) { y = near + HR + 20; continue; }
+      let rx = -1e9; for (let t = y; t <= y + len; t += 20) rx = Math.max(rx, roadX(t)); const x0 = rx + 46, w = E - x0;
+      const r = Math.abs(y + len / 2 - YS[6]) < 300 ? 0 : seedR();
+      if (w > 150 && r < 0.3) { COAST.g.push({ t: 'asph', x: x0, y, w, h: len }); parkingLot(COAST, x0 + 6, y + 10, w - 12, len - 20, 0.28); }
+      else if (w > 120 && r < 0.68) {
+        COAST.g.push({ t: 'conc', x: x0, y, w, h: len });
+        let yy = y + 6; while (yy < y + len - 60) { const h = Math.min(sr(70, 130), y + len - 6 - yy); const bw = Math.min(w - 30, sr(90, 160)); addB(x0 + 10, yy, bw, h, sr(26, 80), 'mid', spick(pastel), spick(['#6e6a66', '#8a5a4a', '#5a6a70'])); yy += h + 12; }
+        for (let k = 0; k < 3; k++) addPalm(sr(x0 + 10, E - 6), y + sr(10, len - 10), sr(16, 22));
+      } else { COAST.g.push({ t: 'grass', x: x0, y, w, h: len }); for (let k = 0, n = Math.floor(len / 70); k < n; k++) addPalm(sr(x0 + 14, E - 10), y + sr(10, len - 10), sr(16, 24)); }
+      y += len + 24;
+    }
+  }
+  // the beach: lifeguard towers, umbrellas and towels on the sand, palms at the back of the beach, lamps on the boulevard
+  for (let y = 80; y < WH - 60; y += 26) {
+    if (inHB(y)) continue;
+    const sx = shoreX(y), bw = beachW(y);
+    if (Math.abs(y - YS[6]) < 70) continue;
+    if (y % 650 < 26) addB(sx + bw * 0.5 - 8, y - 8, 16, 16, 24, 'mid', '#3a7bd5', '#e8e8e8');
+    if (seedR() < 0.32) { const ux = sx + sr(30, bw - 40), uy = y + sr(-8, 8); props.push({ t: 'umbrella', x: ux, y: uy, c: spick(['#e04848', '#f2a83a', '#4fb0d1', '#f2f2f2', '#73c873', '#c77dff']), a: sr(0, TAU) }); if (seedR() < 0.7) props.push({ t: 'towel', x: ux + sr(-14, 14), y: uy + 14, a: sr(-0.4, 0.4), c: spick(['#e86a6a', '#5aa0e0', '#f0d060', '#f2f2f2', '#8ad08a']) }); }
+    if (y % 104 < 26 && seedR() < 0.8) addPalm(sx + bw - 14, y, sr(16, 22));
+    if (y % 156 < 26 && !conn.some(c => Math.abs(c - y) < 40)) lamps.push({ x: roadX(y) + 38, y, nx: -1, ny: 0, _q: 0 });
+  }
+}
+
+// Marta's diner faces the street on the north side of its block, with a small lot either side
+function uptownDiner(b) {
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2;
+  b.g.push({ t: 'conc', x: b.x0, y: b.y0, w: W, h: H });
+  b.g.push({ t: 'asph', x: b.x0, y: b.y0, w: W, h: 150 });
+  parkingLot(b, b.x0 + 4, b.y0 + 8, W / 2 - 96, 130); parkingLot(b, cx + 92, b.y0 + 8, W / 2 - 96, 130);
+  addB(cx - 80, b.y0 + 34, 160, 76, 26, 'mid', '#c8d2d6', '#b33a3a').sign = "MARTA'S DINER";
+  const wall = spick(['#b0614a', '#c49c74', '#d6c6a3', '#9a5b45']);
+  let x = b.x0 + 3; const n = 2, w = (W - 6 - 10) / n;
+  for (let k = 0; k < n; k++) { addB(x, b.y0 + 168, w, H - 171, sr(60, 140), 'mid', wall, '#6e6a66'); x += w + 10; }
+}
+// the laundromat on Ridge Ave: a storefront strip along the block's east side
+function uptownLaundromat(b) {
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, cy = (b.y0 + b.y1) / 2;
+  b.g.push({ t: 'conc', x: b.x0, y: b.y0, w: W, h: H });
+  const d = 120, wall = spick(['#c49c74', '#d6c6a3', '#bdb3a2']);
+  addB(b.x1 - d - 3, b.y0 + 3, d, cy - 70 - b.y0 - 3, sr(70, 130), 'mid', wall, '#6e6a66');
+  addB(b.x1 - d - 3, cy - 60, d, 120, 30, 'mid', '#7fb3c8', '#5d5955').sign = 'LAUNDROMAT';
+  addB(b.x1 - d - 3, cy + 70, d, b.y1 - 3 - cy - 70, sr(70, 130), 'mid', wall, '#6e6a66');
+  b.g.push({ t: 'grass', x: b.x0 + 4, y: b.y0 + 4, w: W - d - 20, h: H - 8 });
+  for (let k = 0; k < 8; k++) addTree(sr(b.x0 + 24, b.x1 - d - 30), sr(b.y0 + 24, b.y1 - 24), sr(14, 22));
+}
 function genUptown(b) {
-  const W = b.x1 - b.x0, H = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; const r = seedR();
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  const fk = forcedAt(b);
+  if (fk === 'diner') { uptownDiner(b); return; }
+  if (fk === 'laundromat') { uptownLaundromat(b); return; }
+  if (fk === 'gunstore') { genGunBlock(b); return; }
+  const r = seedR();
   if (r < 0.24) {
     b.g.push({ t: 'grass', x: b.x0, y: b.y0, w: W, h: H });
     b.g.push({ t: 'path', pts: [[b.x0, cy], [b.x1, cy]], w: 14 }); b.g.push({ t: 'path', pts: [[cx, b.y0], [cx, b.y1]], w: 14 });
@@ -156,8 +367,22 @@ function genUptown(b) {
   }
 }
 
+// Dez's garage: an auto shop with a forecourt on the north side, houses behind it
+function suburbGarage(b) {
+  const W = b.x1 - b.x0, cx = (b.x0 + b.x1) / 2;
+  b.g.push({ t: 'lawn', x: b.x0, y: b.y0, w: W, h: b.y1 - b.y0 });
+  b.g.push({ t: 'asph', x: b.x0 + 30, y: b.y0 - SWK, w: W - 60, h: 70 + SWK });
+  b.g.push({ t: 'asph', x: b.x0 + 30, y: b.y0, w: W - 60, h: 170 });
+  addB(cx - 115, b.y0 + 64, 230, 104, 34, 'mid', '#b9b3a6', '#5c5d60').sign = 'DEZ AUTO';
+  for (const dx of [-150, 150]) parkSpots.push({ x: cx + dx, y: b.y0 + 110, a: -PI / 2 });
+  b.g.push({ t: 'fence', pts: [[b.x0, (b.y0 + b.y1) / 2], [b.x1, (b.y0 + b.y1) / 2]] });
+  suburbRow(b, false);
+}
 function genSuburb(b) {
   const W = b.x1 - b.x0, H = b.y1 - b.y0;
+  const fk = forcedAt(b);
+  if (fk === 'garage') { suburbGarage(b); return; }
+  if (fk === 'gunstore') { genGunBlock(b); return; }
   b.g.push({ t: 'lawn', x: b.x0, y: b.y0, w: W, h: H });
   if (seedR() < 0.12) {
     b.g.push({ t: 'field', x: b.x0 + 30, y: b.y0 + H * 0.45, w: W - 60, h: H * 0.5 });
@@ -167,10 +392,14 @@ function genSuburb(b) {
     for (let k = 0; k < 6; k++) addTree(b.x0 + 20 + k * (W - 40) / 5, b.y1 - 12, sr(14, 20));
     return;
   }
-  const n = 4, lw = W / n, mid = (b.y0 + b.y1) / 2;
+  suburbRow(b, true); suburbRow(b, false);
+  b.g.push({ t: 'fence', pts: [[b.x0, (b.y0 + b.y1) / 2], [b.x1, (b.y0 + b.y1) / 2]] });
+}
+function suburbRow(b, top) {
+  const W = b.x1 - b.x0, n = 4, lw = W / n, mid = (b.y0 + b.y1) / 2;
   const walls = ['#e8e0d0', '#d9cbb0', '#c9d3d9', '#e3d4c1', '#b8c4a8', '#f0ebe0', '#d8c8b8', '#c2b6a0', '#a9b8c4'];
   const roofs = ['#5a5552', '#6b4a3a', '#8a3f2e', '#4f5a63', '#7a6b5a', '#3f3f44', '#6d5848', '#5c6650'];
-  for (const top of [true, false]) {
+  {
     for (let k = 0; k < n; k++) {
       const lx = b.x0 + k * lw;
       const hw = Math.min(lw - 34, sr(66, 84)), hh = sr(52, 66), set = sr(42, 56);
@@ -207,7 +436,6 @@ function genSuburb(b) {
       if (k > 0) b.g.push({ t: 'fence', pts: [[lx, top ? hy : mid], [lx, top ? mid : hy + hh]] });
     }
   }
-  b.g.push({ t: 'fence', pts: [[b.x0, mid], [b.x1, mid]] });
 }
 
 function genSidewalkProps(b) {
@@ -234,12 +462,13 @@ function genWorld() {
     genSidewalkProps(b); blocks.push(b);
   }
   const ex0 = XS[0] - HR - SWK, ex1 = XS[NX - 1] + HR + SWK, ey0 = YS[0] - HR - SWK, ey1 = YS[NY - 1] + HR + SWK;
+  genCoast();
   for (let k = 0; k < 420; k++) {
     const side = k % 4; let x, y;
-    if (side === 0) { x = sr(14, ex0 - 14); y = sr(10, WH - 10); }
+    if (side === 0) continue; // the coast strip is laid out by genCoast
     else if (side === 1) { x = sr(ex1 + 14, WW - 14); y = sr(10, WH - 10); }
-    else if (side === 2) { y = sr(14, ey0 - 14); x = sr(10, WW - 10); }
-    else { y = sr(ey1 + 14, WH - 14); x = sr(10, WW - 10); }
+    else if (side === 2) { y = sr(14, ey0 - 14); x = sr(ex0 + 10, WW - 10); }
+    else { y = sr(ey1 + 14, WH - 14); x = sr(ex0 + 10, WW - 10); }
     addTree(x, y, sr(14, 26));
   }
   for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) if (lit(i, j)) tlights.push({ i, j, x: XS[i], y: YS[j], _q: 0 });
@@ -293,8 +522,9 @@ function worldPush(x, y, r, noSolids) {
       if (d < m && d > 0.001) { px += dx / d * (m - d); py += dy / d * (m - d); }
     }
   }
+  const wp = waterPush(x + px, y + py, r); if (wp) { px += wp[0]; py += wp[1]; }
   const fx = x + px, fy = y + py;
-  if (fx < r + 4) px += r + 4 - fx; if (fx > WW - r - 4) px -= fx - (WW - r - 4);
+  if (fx < WX0 + r + 4) px += WX0 + r + 4 - fx; if (fx > WW - r - 4) px -= fx - (WW - r - 4);
   if (fy < r + 4) py += r + 4 - fy; if (fy > WH - r - 4) py -= fy - (WH - r - 4);
   return [px, py];
 }
@@ -322,6 +552,8 @@ function inBuilding(x, y, m) { gridQ(BG, x - m, y - m, x + m, y + m, tmpB); for 
 // ---------- ground item drawing (chunks) ----------
 function drawItem(g, it, P) {
   switch (it.t) {
+    case 'wood': g.fillStyle = '#4a3420'; g.fillRect(it.x - 2, it.y - 2, it.w + 4, it.h + 4); g.fillStyle = P.wood; g.fillRect(it.x, it.y, it.w, it.h);
+      g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1; if (it.w > it.h) for (let k = 6; k < it.w; k += 6) line(g, it.x + k, it.y, it.x + k, it.y + it.h); else for (let k = 6; k < it.h; k += 6) line(g, it.x, it.y + k, it.x + it.w, it.y + k); break;
     case 'conc': g.fillStyle = P.conc; g.fillRect(it.x, it.y, it.w, it.h); break;
     case 'asph': g.fillStyle = P.asphalt2; g.fillRect(it.x, it.y, it.w, it.h); break;
     case 'grass': g.fillStyle = P.grass; g.fillRect(it.x, it.y, it.w, it.h); break;
@@ -383,6 +615,15 @@ function drawItem(g, it, P) {
 }
 function drawProp(g, p) {
   switch (p.t) {
+    case 'umbrella': g.fillStyle = 'rgba(0,0,0,.22)'; circ(g, p.x + 6, p.y + 5, 13); g.fill(); g.save(); g.translate(p.x, p.y); g.rotate(p.a);
+      for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? p.c : '#f6f2e8'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 13, k * TAU / 8, (k + 1) * TAU / 8); g.closePath(); g.fill(); }
+      g.fillStyle = '#555'; circ(g, 0, 0, 1.5); g.fill(); g.restore(); break;
+    case 'towel': g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c; g.fillRect(-6, -11, 12, 22); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(-6, -8, 12, 2); g.fillRect(-6, 6, 12, 2); g.restore(); break;
+    case 'bollard': g.fillStyle = '#222'; circ(g, p.x, p.y, 3.2); g.fill(); g.fillStyle = '#555'; circ(g, p.x - .6, p.y - .6, 1.6); g.fill(); break;
+    case 'boat': { g.save(); g.translate(p.x, p.y); g.rotate(p.a); const L = p.L, B = L * 0.32;
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(3, 3, L / 2, B / 2, 0, 0, TAU); g.fill();
+      g.fillStyle = p.c; g.beginPath(); g.moveTo(-L / 2, -B / 2); g.lineTo(L * 0.2, -B / 2); g.quadraticCurveTo(L / 2, 0, L * 0.2, B / 2); g.lineTo(-L / 2, B / 2); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; g.stroke(); g.fillStyle = '#d8dde2'; g.fillRect(-L * 0.25, -B * 0.3, L * 0.3, B * 0.6); g.fillStyle = '#2a3440'; g.fillRect(-L * 0.02, -B * 0.25, L * 0.06, B * 0.5); g.restore(); break; }
     case 'hydrant': g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, p.x + 1.5, p.y + 1.5, 3.4); g.fill(); g.fillStyle = '#c62828'; circ(g, p.x, p.y, 3.4); g.fill(); g.fillStyle = '#ef5350'; circ(g, p.x - .6, p.y - .6, 1.6); g.fill(); g.fillStyle = '#9e1c1c'; g.fillRect(p.x - 4.5, p.y - 1, 9, 2); break;
     case 'bin': g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, p.x + 2, p.y + 2, 4.5); g.fill(); g.fillStyle = '#2f4a37'; circ(g, p.x, p.y, 4.5); g.fill(); g.strokeStyle = '#1d2e22'; g.lineWidth = 1; circ(g, p.x, p.y, 3); g.stroke(); break;
     case 'mailbox': g.fillStyle = '#5a4a3a'; g.fillRect(p.x - 1, p.y - 1, 2, 2); g.fillStyle = '#3a4a6a'; rr(g, p.x - 3, p.y - 2, 6, 4, 1.5); g.fill(); break;
@@ -394,6 +635,45 @@ function drawProp(g, p) {
   }
 }
 
+// ---------- coast ground ----------
+// a polygon whose west edge follows f(y) over [ya, yb] and whose east edge is xe
+function westPoly(g, f, ya, yb, xe) {
+  g.beginPath(); g.moveTo(xe, ya);
+  for (let y = ya; y < yb; y += 32) g.lineTo(f(y), y);
+  g.lineTo(f(yb), yb); g.lineTo(xe, yb); g.closePath();
+}
+function drawCoastLand(g, P, ox, oy, x1, y1) {
+  const ya = Math.max(-60, oy - 64), yb = Math.min(WH + 60, y1 + 64);
+  if (ya < yb) {
+    g.fillStyle = 'rgba(255,255,255,.12)'; westPoly(g, y => shoreX(y) - 26, ya, yb, x1 + 64); g.fill();
+    g.fillStyle = P.sand; westPoly(g, shoreX, Math.max(ya, -36), Math.min(yb, WH + 36), x1 + 64); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); for (let y = ya; y <= yb; y += 32) { const x = shoreX(y) - 8 - 4 * Math.sin(y * 0.05); y === ya ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+    g.fillStyle = P.grass; westPoly(g, y => shoreX(y) + beachW(y), Math.max(ya, 0), Math.min(yb, WH), x1 + 64); g.fill();
+  }
+  // harbor apron, basin, quay edge
+  const hb0 = HARBOR.y0 - 120, hb1 = HARBOR.y1 + 120;
+  if (hb1 > oy && hb0 < y1) {
+    g.fillStyle = P.conc; westPoly(g, shoreX, hb0, hb1, XS[0] - HR); g.fill();
+    g.fillStyle = P.water; g.fillRect(WX0 - 100, HARBOR.y0, HARBOR.x1 - WX0 + 100, HARBOR.y1 - HARBOR.y0);
+    g.strokeStyle = '#d8d4c8'; g.lineWidth = 4; g.beginPath(); g.moveTo(shoreX(HARBOR.y0), HARBOR.y0); g.lineTo(HARBOR.x1, HARBOR.y0); g.lineTo(HARBOR.x1, HARBOR.y1); g.lineTo(shoreX(HARBOR.y1), HARBOR.y1); g.stroke();
+    g.strokeStyle = 'rgba(230,190,40,.7)'; g.lineWidth = 2; g.setLineDash([14, 10]); g.beginPath(); g.moveTo(shoreX(HARBOR.y0), HARBOR.y0 - 10); g.lineTo(HARBOR.x1 + 10, HARBOR.y0 - 10); g.lineTo(HARBOR.x1 + 10, HARBOR.y1 + 10); g.lineTo(shoreX(HARBOR.y1), HARBOR.y1 + 10); g.stroke(); g.setLineDash([]);
+  }
+  // boardwalk
+  g.lineJoin = 'round'; g.lineCap = 'butt';
+  for (const pts of COAST.walk) { if (pts[pts.length - 1][1] < oy - 40 || pts[0][1] > y1 + 40) continue; g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.strokeStyle = '#5a4128'; g.lineWidth = 24; g.stroke(); g.strokeStyle = P.wood; g.lineWidth = 21; g.stroke(); }
+  for (const it of COAST.g) { const w = it.w || 0, h = it.h || 0; if (it.x + w < ox - 10 || it.x > x1 + 10 || it.y + h < oy - 10 || it.y > y1 + 10) continue; drawItem(g, it, P); }
+}
+function drawCoastRoads(g, P, ox, oy, x1, y1) {
+  const path = pts => { g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
+  const vis = COAST.roads.filter(r => r.some(p => p[1] > oy - 80 && p[1] < y1 + 80));
+  if (!vis.length) return;
+  g.lineJoin = 'round'; g.lineCap = 'butt';
+  for (const r of vis) { path(r); g.strokeStyle = P.side; g.lineWidth = 76; g.stroke(); }
+  for (const r of vis) { path(r); g.strokeStyle = '#cfccc4'; g.lineWidth = 68; g.stroke(); }
+  for (const r of vis) { path(r); g.strokeStyle = P.asphalt; g.lineWidth = 64; g.stroke(); }
+  g.setLineDash([16, 14]); g.strokeStyle = '#d4ad38'; g.lineWidth = 1.6; for (const r of vis) { path(r); g.stroke(); } g.setLineDash([]);
+}
+
 // ---------- ground chunks ----------
 const CH = 1024, CM = 2; const chunkCache = new Map(); let chunkBuilds = 0;
 function renderChunk(ci, cj) {
@@ -402,13 +682,18 @@ function renderChunk(ci, cj) {
   g.scale(S, S); g.translate(-ox, -oy);
   const P = {}; for (const k in TEX) P[k] = g.createPattern(TEX[k], 'repeat');
   g.fillStyle = P.water; g.fillRect(ox, oy, x1 - ox, y1 - oy);
-  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(-60, -60, WW + 120, WH + 120);
-  g.fillStyle = P.sand; g.fillRect(-36, -36, WW + 72, WH + 72);
-  g.fillStyle = P.grass; g.fillRect(0, 0, WW, WH);
+  if (ox < XS[0]) drawCoastLand(g, P, ox, oy, x1, y1);
+  else {
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(-60, -60, WW + 120, WH + 120);
+    g.fillStyle = P.sand; g.fillRect(-36, -36, WW + 72, WH + 72);
+    g.fillStyle = P.grass; g.fillRect(0, 0, WW, WH);
+  }
   const gx0 = XS[0] - HR, gy0 = YS[0] - HR, gx1 = XS[NX - 1] + HR, gy1 = YS[NY - 1] + HR;
   g.fillStyle = P.side; g.fillRect(gx0 - SWK, gy0 - SWK, gx1 - gx0 + 2 * SWK, gy1 - gy0 + 2 * SWK);
+  if (ox < XS[0]) drawCoastRoads(g, P, ox, oy, x1, y1);
   g.fillStyle = P.asphalt; g.fillRect(gx0, gy0, gx1 - gx0, gy1 - gy0);
   g.strokeStyle = '#cfccc4'; g.lineWidth = 2; g.strokeRect(gx0 - 1, gy0 - 1, gx1 - gx0 + 2, gy1 - gy0 + 2);
+  if (ox < XS[0]) { g.fillStyle = P.asphalt; for (const r of COAST.roads) { const e = r[r.length - 1]; g.fillRect(gx0 - 4, e[1] - 32, 12, 64); } }
   for (const b of blocks) {
     if (b.x1 + SWK < ox || b.x0 - SWK > x1 || b.y1 + SWK < oy || b.y0 - SWK > y1) continue;
     const sx = b.x0 - SWK, sy = b.y0 - SWK, sw = b.x1 - b.x0 + 2 * SWK, sh = b.y1 - b.y0 + 2 * SWK;
@@ -490,17 +775,22 @@ function drawShadows(vis) {
   ctx.fill();
 }
 function wallQuad(b, ax, ay, bx, by, side, cx, cy) {
-  const H = b.H, sT = D_CAM / (D_CAM - H);
+  const H = b.H, Z = b.z0 || 0, HH = H - Z, sT = D_CAM / (D_CAM - H), sB = D_CAM / (D_CAM - Z);
   const P = (x, y, s) => [cx + (x - cx) * s, cy + (y - cy) * s];
-  const a1 = P(ax, ay, sT), b1 = P(bx, by, sT);
-  ctx.fillStyle = b.wc[side]; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(b1[0], b1[1]); ctx.lineTo(a1[0], a1[1]); ctx.closePath(); ctx.fill();
+  const a1 = P(ax, ay, sT), b1 = P(bx, by, sT), a0 = P(ax, ay, sB), b0 = P(bx, by, sB);
+  ctx.fillStyle = b.wc[side]; ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]); ctx.lineTo(a1[0], a1[1]); ctx.closePath(); ctx.fill();
+  if (b.mega && Q.fancy && (side === 0 || side === 2)) { ctx.fillStyle = 'rgba(200,225,245,.10)'; ctx.fill(); }
+  if (b.logo) { // a lit logo band just under the crown
+    const s0 = D_CAM / (D_CAM - (H - 34)), s1 = D_CAM / (D_CAM - (H - 16)), p0 = P(ax, ay, s0), p1 = P(bx, by, s0), p2 = P(bx, by, s1), p3 = P(ax, ay, s1);
+    ctx.fillStyle = b.logo; ctx.globalAlpha = side === 1 || side === 3 ? 0.6 : 0.9; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+  }
   const edge = hyp(bx - ax, by - ay); const k = b.kind;
   const fh = k === 'house' ? 99 : k === 'brown' ? 15 : k === 'mid' ? 13 : 12;
-  const floors = Math.max(1, Math.floor(H / fh)); if (k === 'house') return;
+  const floors = Math.max(1, Math.floor(HH / fh)); if (k === 'house') return;
   if (!Q.windows) { // low preset: one band per floor instead of individual windows
     ctx.beginPath();
     for (let f = 0; f < floors; f++) {
-      const h0 = H * (f + 0.3) / floors, h1 = H * (f + 0.78) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
+      const h0 = Z + HH * (f + 0.3) / floors, h1 = Z + HH * (f + 0.78) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
       const p0 = P(ax, ay, s0), p1 = P(bx, by, s0), p2 = P(bx, by, s1), p3 = P(ax, ay, s1);
       ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
     }
@@ -509,7 +799,7 @@ function wallQuad(b, ax, ay, bx, by, side, cx, cy) {
   ctx.beginPath();
   if (k === 'tower' || k === 'glass') {
     for (let f = 0; f < floors; f++) {
-      const h0 = H * (f + 0.28) / floors, h1 = H * (f + 0.82) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
+      const h0 = Z + HH * (f + 0.28) / floors, h1 = Z + HH * (f + 0.82) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
       const p0 = P(ax, ay, s0), p1 = P(bx, by, s0), p2 = P(bx, by, s1), p3 = P(ax, ay, s1);
       ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
     }
@@ -517,12 +807,12 @@ function wallQuad(b, ax, ay, bx, by, side, cx, cy) {
     ctx.fill();
     const cols = Math.floor(edge / (k === 'glass' ? 18 : 11));
     ctx.beginPath();
-    for (let q = 1; q < cols; q++) { const t = q / cols, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, p = P(x, y, sT); ctx.moveTo(x, y); ctx.lineTo(p[0], p[1]); }
+    for (let q = 1; q < cols; q++) { const t = q / cols, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, p = P(x, y, sT), p0 = P(x, y, sB); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p[0], p[1]); }
     ctx.strokeStyle = k === 'glass' ? 'rgba(220,235,245,.18)' : 'rgba(0,0,0,.18)'; ctx.lineWidth = 1; ctx.stroke();
   } else {
     const cols = Math.max(1, Math.floor(edge / 12));
     for (let f = 0; f < floors; f++) {
-      const h0 = H * (f + 0.3) / floors, h1 = H * (f + 0.78) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
+      const h0 = Z + HH * (f + 0.3) / floors, h1 = Z + HH * (f + 0.78) / floors, s0 = D_CAM / (D_CAM - h0), s1 = D_CAM / (D_CAM - h1);
       for (let q = 0; q < cols; q++) {
         const t0 = (q + 0.25) / cols, t1 = (q + 0.75) / cols;
         const xa = ax + (bx - ax) * t0, ya = ay + (by - ay) * t0, xb = ax + (bx - ax) * t1, yb = ay + (by - ay) * t1;
@@ -533,7 +823,7 @@ function wallQuad(b, ax, ay, bx, by, side, cx, cy) {
     ctx.fillStyle = side === 1 || side === 3 ? 'rgba(25,30,40,.55)' : 'rgba(40,50,62,.45)'; ctx.fill();
   }
   // edge highlight
-  ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1; line(ctx, ax, ay, a1[0], a1[1]);
+  ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1; line(ctx, a0[0], a0[1], a1[0], a1[1]);
 }
 function drawRoof(b) {
   const { x, y, w, h, kind: k } = b;
@@ -556,6 +846,7 @@ function drawRoof(b) {
     if (k === 'glass' && Q.fancy) {
       const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, 'rgba(160,200,230,.35)'); g.addColorStop(.5, 'rgba(60,90,120,.1)'); g.addColorStop(1, 'rgba(160,200,230,.25)');
       ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+      if (b.mega) { ctx.fillStyle = 'rgba(210,235,255,.16)'; ctx.fillRect(x, y, w, h); }
     } else { ctx.globalAlpha = 0.35; ctx.fillStyle = k === 'brown' ? PAT.tar : PAT.gravel; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; }
     ctx.strokeStyle = shade(b.roofc, 0.28); ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
     ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1; ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
@@ -574,6 +865,11 @@ function drawRoof(b) {
       case 'hatch': ctx.fillStyle = '#6a6460'; ctx.fillRect(d.x, d.y, 8, 8); ctx.strokeStyle = '#3a3634'; ctx.lineWidth = 1; ctx.strokeRect(d.x, d.y, 8, 8); break;
     }
   }
+  if (b.sign) { // a sign plate on the roof edge facing the street
+    const fs = Math.max(9, Math.min(18, w / (b.sign.length * 0.62)));
+    ctx.fillStyle = 'rgba(20,20,24,.85)'; ctx.fillRect(x + 4, y + 4, w - 8, fs + 8);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = '700 ' + fs + 'px Anton, Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.sign, x + w / 2, y + 8 + fs / 2);
+  }
 }
 function drawBuildings(vis, cx, cy) {
   vis.sort((a, b) => a.H - b.H);
@@ -585,6 +881,12 @@ function drawBuildings(vis, cx, cy) {
     if (cx > X1) wallQuad(b, X1, Y0, X1, Y1, 3, cx, cy);
     const s = D_CAM / (D_CAM - b.H);
     ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-cx, -cy); drawRoof(b); ctx.restore();
+    if (b.spire) { // antenna mast from the roof centre, with a blinking aircraft light
+      const mx = b.x + b.w / 2, my = b.y + b.h / 2, sS = D_CAM / (D_CAM - b.H - b.spire);
+      const p0x = cx + (mx - cx) * s, p0y = cy + (my - cy) * s, p1x = cx + (mx - cx) * sS, p1y = cy + (my - cy) * sS;
+      ctx.lineCap = 'round'; ctx.strokeStyle = '#2a2d33'; ctx.lineWidth = 5; line(ctx, p0x, p0y, p1x, p1y); ctx.strokeStyle = '#9aa3ad'; ctx.lineWidth = 2.5; line(ctx, p0x, p0y, p1x, p1y);
+      ctx.fillStyle = Math.floor(lightT * 1.4) % 2 ? '#ff3b30' : '#5a1a18'; circ(ctx, p1x, p1y, 3.5); ctx.fill();
+    }
   }
 }
 const tmpT = [];
@@ -594,7 +896,7 @@ function drawTrees(vx0, vy0, vx1, vy1, cx, cy) {
   const s = D_CAM / (D_CAM - 45);
   for (const t of tmpT) {
     const px = cx + (t.x - cx) * s, py = cy + (t.y - cy) * s, R = t.r * s * 1.06;
-    ctx.save(); ctx.translate(px, py); ctx.rotate(t.rot); ctx.drawImage(TREE_SPR[t.v], -R * 1.21, -R * 1.21, R * 2.43, R * 2.43); ctx.restore();
+    ctx.save(); ctx.translate(px, py); ctx.rotate(t.rot); ctx.drawImage(t.palm ? PALM_SPR[t.v % PALM_SPR.length] : TREE_SPR[t.v], -R * 1.21, -R * 1.21, R * 2.43, R * 2.43); ctx.restore();
   }
 }
 function drawLamps(vx0, vy0, vx1, vy1, cx, cy) {
@@ -640,8 +942,15 @@ function pedCanCross(acrossVertical) { const t = lightT % CYC; return acrossVert
 // ---------- minimap prerender ----------
 const MMS = 0.075; let MM = null;
 function renderMinimap() {
-  MM = watchCanvas(mkCanvas(WW * MMS, WH * MMS)); const g = MM.getContext('2d'); g.scale(MMS, MMS);
-  g.fillStyle = '#2f5f7e'; g.fillRect(0, 0, WW, WH); g.fillStyle = '#4f6347'; g.fillRect(0, 0, WW, WH);
+  MM = watchCanvas(mkCanvas(Math.ceil((WW - WX0) * MMS), Math.ceil(WH * MMS))); const g = MM.getContext('2d'); g.scale(MMS, MMS); g.translate(-WX0, 0);
+  g.fillStyle = '#2f5f7e'; g.fillRect(WX0, 0, WW - WX0, WH);
+  g.fillStyle = '#c9b98e'; westPoly(g, shoreX, 0, WH, WW); g.fill();
+  g.fillStyle = '#4f6347'; westPoly(g, y => shoreX(y) + beachW(y), 0, WH, WW); g.fill();
+  g.fillStyle = '#8d8b85'; westPoly(g, shoreX, HARBOR.y0 - 120, HARBOR.y1 + 120, XS[0]); g.fill();
+  g.fillStyle = '#2f5f7e'; g.fillRect(WX0, HARBOR.y0, HARBOR.x1 - WX0, HARBOR.y1 - HARBOR.y0);
+  g.fillStyle = '#8a6a48'; for (const p of PIERS) g.fillRect(p.x, p.y, p.w, p.h);
+  for (const it of COAST.g) if (it.t === 'park') { g.fillStyle = '#3e4044'; g.fillRect(it.x, it.y, it.w, it.h); }
+  g.strokeStyle = '#a7aab0'; g.lineWidth = 64; g.lineJoin = 'round'; for (const r of COAST.roads) { g.beginPath(); r.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); }
   const dc = ['#4d5056', '#5a5650', '#4f6a45'];
   for (const b of blocks) {
     g.fillStyle = dc[b.d]; g.fillRect(b.x0 - SWK, b.y0 - SWK, b.x1 - b.x0 + 2 * SWK, b.y1 - b.y0 + 2 * SWK);
