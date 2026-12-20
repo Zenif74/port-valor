@@ -25,16 +25,19 @@ function setPanel(k) {
 }
 function storyPanel() {
   const sv = STORY.load(), done = MISSIONS.filter((m, i) => sv.done[i]).length, n = STORY.next();
-  const cont = n >= 0 ? `<button class="big" data-k="play" data-i="${n}">${done ? 'Continue' : 'Start the story'}<small>Chapter ${n + 1}: ${escH(MISSIONS[n].title)} · ${MISSIONS[n].area}</small></button>`
-    : `<button class="big" data-k="play" data-i="-1">Roam as Cal<small>Story complete · $${sv.money.toLocaleString('en-US')} saved</small></button>`;
+  // D7: progress only. One Begin button enters the world at the current contact (Q1); chapters start by walking
+  // into the contact's marker, and finished ones are replayed from the full map (Q2), never from this menu.
+  const who = i => CAST[MISSIONS[i].who].name[0] + CAST[MISSIONS[i].who].name.slice(1).toLowerCase();
+  const cont = n >= 0 ? `<button class="big" data-k="begin">Begin<small>${done ? 'Next up' : 'First up'}: chapter ${n + 1}, ${escH(MISSIONS[n].title)} · find ${who(n)} at ${MISSIONS[n].who === 'dez' ? 'the garage' : 'the diner'}</small></button>`
+    : `<button class="big" data-k="begin">Roam as Cal<small>Story complete · $${sv.money.toLocaleString('en-US')} saved</small></button>`;
   const rows = MISSIONS.map((m, i) => {
     const st = sv.done[i] ? 'done' : i === n ? 'next' : 'locked';
-    const act = st === 'locked' ? '<span class="lockt">Locked</span>' : `<button data-k="play" data-i="${i}">${st === 'done' ? 'Replay' : 'Play'}</button>`;
-    return `<li class="${st}"><span class="n">${i + 1}</span><span class="t">${escH(m.title)}<small>${CAST[m.who].name[0] + CAST[m.who].name.slice(1).toLowerCase()} · ${m.area}${st === 'done' ? ' · complete' : ''}</small></span>${act}</li>`;
+    const tag = st === 'done' ? 'Complete' : st === 'next' ? 'Up next' : 'Locked';
+    return `<li class="${st}"><span class="n">${i + 1}</span><span class="t">${escH(m.title)}<small>${who(i)} · ${m.area}</small></span><span class="lockt">${tag}</span></li>`;
   }).join('');
   const danger = UI.confirm ? '<span>Erase all story progress and money?</span><button data-k="wipe">Erase and start over</button><button data-k="nowipe" style="border-color:#555;color:#ddd">Cancel</button>'
     : (done ? '<button data-k="newstory">Start over</button>' : '');
-  return `<h2>Story</h2><p class="sub">Cal Reyes comes home to settle a score. ${done} of ${MISSIONS.length} chapters complete.</p>${cont}<ol class="ch">${rows}</ol><div class="danger">${danger}</div>`;
+  return `<h2>Story</h2><p class="sub">Cal Reyes comes home to settle a score. ${done} of ${MISSIONS.length} chapters complete.</p>${cont}<ol class="ch">${rows}</ol><p class="note">Chapters start in the city: walk into the contact's yellow marker. Replay a finished chapter from the map (tap the minimap).</p><div class="danger">${danger}</div>`;
 }
 function seg(key, opts) { return `<div class="seg" data-set="${key}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(SET[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`; }
 function range(key, min, max, step) { return `<input type="range" id="s-${key}" data-range="${key}" min="${min}" max="${max}" step="${step}" value="${SET[key]}" aria-label="${key}">`; }
@@ -121,7 +124,7 @@ $('ui').addEventListener('click', e => {
   switch (k) {
     case 'story': case 'settings': case 'help': SND.ui(); setPanel(UI.panel === k && UI.ctx === 'title' ? null : k); break;
     case 'free': SND.ui(); startGame('free'); break;
-    case 'play': SND.ui(); startGame('story', +b.dataset.i); break;
+    case 'begin': SND.ui(); startGame('story', STORY.next() >= 0 ? undefined : -1); break;
     case 'newstory': SND.uiBack(); UI.confirm = true; $('panel').innerHTML = storyPanel(); break;
     case 'nowipe': SND.ui(); setPanel('story'); break;
     case 'wipe': SND.uiBack(); STORE.set('pv.story', {}); STORY.load(); setPanel('story'); break;

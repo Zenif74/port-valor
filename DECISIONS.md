@@ -212,3 +212,20 @@ carrying out the master implementation prompt. Newest entries are appended at th
   the next unplayed chapter afterwards. **Change**: a *failed* replay now hands the marker back to the
   next unplayed chapter instead of leaving it on the replayed one (retry from the prompt still works).
 - No menu button replays chapters (that menu work is Phase 6).
+
+## Phase 6 — Missions in the open world, not the menu
+
+- **Story panel (D7)**: progress only. Each chapter row shows its number, title, contact and district,
+  and a state tag (Complete / Up next / Locked); there are no per-chapter buttons. One **Begin**
+  button (or "Roam as Cal" once the story is complete) enters the world, plus a note that chapters
+  start at the contact's marker and that finished chapters are replayed from the map. "Start over"
+  and its confirmation are unchanged. The old `play` action is gone; nothing in the menu calls
+  `startGame('story', n)` with a chapter index any more (the `idx` parameter stays for the retry path).
+- **Spawn (Q1)**: Begin calls `STORY.begin()` for the next unplayed chapter, which places the player
+  80 units from that chapter's contact (was 120) so the contact and marker are on screen; no further
+  teleport. The contact ped, the yellow marker, the minimap blip, the route and the edge arrow all
+  existed already (`offerUpdate`, `targets`); walking into the marker plays the intro.
+- After a pass the next chapter's contact is offered at its LOC (existing `pass` behaviour, verified).
+  Future contacts are not shown as locked blips (optional in the brief; skipped to keep the minimap
+  readable since all future contacts share the two existing contact spots).
+- Title tag now reads "Downtown · Uptown · Suburbs · Coast".

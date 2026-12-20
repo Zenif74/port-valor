@@ -159,7 +159,7 @@ const STORY = {
     else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
     player.cur = -1; // fists are the default weapon
     const i = idx === undefined ? this.next() : idx;
-    if (i >= 0) { const m = MISSIONS[i]; this.setOffer(i, true); this.place(m.at.x - 120, m.at.y); notify(`Chapter ${i + 1}: ${m.title}`); notify('Walk into the yellow marker to begin'); }
+    if (i >= 0) { const m = MISSIONS[i]; this.setOffer(i, true); this.place(m.at.x - 80, m.at.y); notify(`Chapter ${i + 1}: ${m.title}`); notify('Walk into the yellow marker to begin'); }
     else { this.offer = -1; this.place(LOC.home.x, LOC.home.y); notify('Story complete. The city is yours.'); }
   },
   place(x, y) { player.x = x; player.y = y; cam.x = x; cam.y = y; player.a = 0; },
