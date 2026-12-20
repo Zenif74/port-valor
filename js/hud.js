@@ -1,0 +1,246 @@
+'use strict';
+// ================= HUD: minimap, weapon panel + wheel, money, wanted stars =================
+const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", sans-serif';
+const wheel = { open: false, byTab: false, hover: -1 };
+let hudWeapRect = { x: 0, y: 0, w: 0, h: 0 };
+let notices = [], areaLabel = { text: '', sub: '', t: 0 }, carLabel = { text: '', t: 0 };
+function notify(t) { notices.push({ t, life: 3 }); if (notices.length > 3) notices.shift(); }
+
+// ---------- weapon icons (silhouettes, muzzle to the right, ~120x50 box) ----------
+function weaponIcon(g, i, x, y, s, col) {
+  g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = col; g.strokeStyle = col; g.lineJoin = 'round';
+  const P = pts => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k], pts[k + 1]); g.closePath(); g.fill(); };
+  if (i === 0) { // Glock
+    P([-32, -15, 30, -15, 32, -13, 32, -4, -30, -4, -32, -6]);
+    g.fillRect(-28, -4, 50, 5);
+    P([-30, 0, -11, 0, -15, 24, -32, 24, -33, 21, -29, 6]);
+    g.lineWidth = 3; g.beginPath(); g.moveTo(-11, 1); g.quadraticCurveTo(-7, 12, 4, 3); g.stroke();
+    g.fillRect(-6, 0, 2.5, 6);
+    g.fillStyle = g.strokeStyle = (col === '#111' ? '#c8c8c8' : '#3a3a3a'); g.lineWidth = 1.2; for (let k = -26; k < -14; k += 3) { g.beginPath(); g.moveTo(k, -13); g.lineTo(k, -6); g.stroke(); }
+    g.fillRect(-27, 8, 9, 1.2); g.fillRect(-28, 13, 9, 1.2); g.fillRect(-29, 18, 9, 1.2);
+  } else if (i === 1) { // SMG
+    g.fillRect(-26, -12, 50, 12); g.fillRect(24, -9, 18, 5); g.fillRect(40, -11, 3, 8);
+    g.fillRect(-22, -16, 7, 4); g.fillRect(14, -16, 4, 4);
+    P([-4, 0, 5, 0, 9, 24, 1, 25]);
+    P([-20, 0, -10, 0, -13, 17, -22, 17]);
+    g.lineWidth = 3; g.strokeRect(-48, -10, 20, 12); g.fillRect(-50, -11, 4, 15);
+    g.lineWidth = 2.5; g.beginPath(); g.moveTo(-10, 1); g.quadraticCurveTo(-6, 9, 0, 2); g.stroke();
+  } else if (i === 2) { // AK-47
+    P([-62, -7, -32, -10, -32, 1, -62, 11]);
+    g.fillRect(-32, -11, 42, 11);
+    g.fillRect(10, -10, 22, 8); g.fillRect(10, -14, 28, 3); g.fillRect(32, -8, 30, 3.5); g.fillRect(56, -14, 2.5, 6); g.fillRect(-4, -15, 3, 4);
+    g.beginPath(); g.moveTo(-6, 0); g.quadraticCurveTo(-4, 16, 8, 27); g.lineTo(17, 22); g.quadraticCurveTo(6, 13, 5, 0); g.closePath(); g.fill();
+    P([-26, 0, -17, 0, -21, 15, -30, 14]);
+    g.lineWidth = 2.5; g.beginPath(); g.moveTo(-17, 1); g.quadraticCurveTo(-12, 9, -7, 1); g.stroke();
+    g.fillStyle = g.strokeStyle = (col === '#111' ? '#c8c8c8' : '#3a3a3a'); g.fillRect(12, -8, 18, 1.4);
+  } else { // Shotgun
+    P([-64, -6, -32, -9, -32, 2, -64, 10]);
+    g.fillRect(-32, -10, 26, 11);
+    g.fillRect(-6, -9, 66, 4); g.fillRect(-6, -4, 54, 4);
+    rr(g, 8, -7, 22, 9, 2.5); g.fill();
+    g.lineWidth = 2.5; g.beginPath(); g.moveTo(-26, 1); g.quadraticCurveTo(-20, 11, -13, 1); g.stroke();
+    g.fillRect(-23, 1, 2.5, 6);
+    g.fillStyle = g.strokeStyle = (col === '#111' ? '#c8c8c8' : '#3a3a3a'); for (let k = 11; k < 29; k += 3) g.fillRect(k, -6, 1.2, 7);
+  }
+  g.restore();
+}
+function starPath(g, x, y, r) {
+  g.beginPath();
+  for (let k = 0; k < 10; k++) { const a = -PI / 2 + k * PI / 5, rad = k % 2 ? r * 0.45 : r; g.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
+  g.closePath();
+}
+function outlined(text, x, y, size, fill, align, stroke) {
+  ctx.font = `italic ${size}px ${FONT}`; ctx.textAlign = align || 'right'; ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size * 0.16); ctx.strokeStyle = stroke || '#000'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = fill; ctx.fillText(text, x, y);
+}
+
+// ---------- minimap ----------
+function drawMinimap() {
+  const R = mmR(), cx = 22 + R, cy = 22 + R, f = player.inCar || player;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; circ(ctx, cx, cy, R + 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.clip();
+  ctx.fillStyle = '#2f5f7e'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  const zoom = 1.25;
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -f.x * MMS, -f.y * MMS); ctx.restore();
+  const M = (x, y) => [cx + (x - f.x) * MMS * zoom, cy + (y - f.y) * MMS * zoom];
+  // search zone
+  if (wanted > 0 && seenT > 1.5) {
+    const p = M(lastKnown.x, lastKnown.y), bl = Math.floor(gameTime * 3) % 2;
+    ctx.fillStyle = bl ? 'rgba(230,40,40,.28)' : 'rgba(40,90,240,.28)'; circ(ctx, p[0], p[1], 420 * MMS * zoom); ctx.fill();
+  }
+  for (const p of pickups) { const q = M(p.x, p.y); if (p.type === 'cash') { ctx.fillStyle = '#6fe06f'; circ(ctx, q[0], q[1], 2); ctx.fill(); } }
+  const bl = Math.floor(gameTime * 5) % 2;
+  for (const p of peds) if (p.isCop && !p.dead && (wanted > 0 || hyp(p.x - f.x, p.y - f.y) < 900)) { const q = M(p.x, p.y); ctx.fillStyle = wanted > 0 ? (bl ? '#ff3b3b' : '#3b7bff') : '#7aa0ff'; circ(ctx, q[0], q[1], 2.6); ctx.fill(); }
+  for (const c of activeCars) if (c.isCop && (c.driver || c.siren) && !c.wreck) { const q = M(c.x, c.y); ctx.fillStyle = c.siren ? (bl ? '#ff3b3b' : '#3b7bff') : '#7aa0ff'; ctx.fillRect(q[0] - 3, q[1] - 3, 6, 6); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.strokeRect(q[0] - 3, q[1] - 3, 6, 6); }
+  if (heli) { const q = M(heli.x, heli.y); ctx.fillStyle = bl ? '#ff3b3b' : '#3b7bff'; circ(ctx, q[0], q[1], 4.5); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; line(ctx, q[0] - 6, q[1], q[0] + 6, q[1]); line(ctx, q[0], q[1] - 6, q[0], q[1] + 6); }
+  drawStoryMinimap(M, cx, cy, R, zoom, f);
+  // player arrow
+  const pa = player.inCar ? player.inCar.a : player.a;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(pa);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-6, -6.5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 6.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  const vg = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.35)'); ctx.fillStyle = vg; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx.restore();
+  ctx.strokeStyle = '#0b0b0b'; ctx.lineWidth = 4; circ(ctx, cx, cy, R + 1); ctx.stroke();
+  // health & armor arcs
+  const arc = (a0, a1, frac, col, bg) => {
+    ctx.lineCap = 'butt'; ctx.lineWidth = 6; ctx.strokeStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, R + 5, a0, a1); ctx.stroke();
+    ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(cx, cy, R + 5, a1 - (a1 - a0) * clamp(frac, 0, 1), a1); ctx.stroke();
+  };
+  const hcol = player.hp < 25 && Math.floor(gameTime * 4) % 2 ? '#ff4040' : '#4fbf4f';
+  arc(PI * 0.55, PI * 1.0, player.hp / 100, hcol, 'rgba(40,80,40,.75)');
+  arc(PI * 0.0, PI * 0.45, player.armor / 100, '#4a9be0', 'rgba(30,60,90,.75)');
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.font = `bold 13px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.strokeText('N', cx, cy - R + 2); ctx.fillText('N', cx, cy - R + 2);
+}
+
+// ---------- top-right panel ----------
+function drawWeaponPanel() {
+  const w = 240, h = 78, x = VW - w - 22, y = 22;
+  hudWeapRect = { x, y, w, h };
+  const hover = mouse.x > x && mouse.x < x + w && mouse.y > y && mouse.y < y + h && !wheel.open;
+  const g = ctx.createLinearGradient(x, y, x + w, y); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)'); g.addColorStop(1, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  if (hover) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
+  const cw = WEAP[player.cur], am = player.ammo[player.cur];
+  weaponIcon(ctx, player.cur, x + 92, y + 34, 0.95, '#f2f2f2');
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  outlined(String(am.mag), x + w - 52, y + 66, 26, am.mag === 0 ? '#ff5a5a' : '#fff', 'right');
+  outlined(String(am.res), x + w - 10, y + 66, 18, '#bdbdbd', 'right');
+  ctx.font = 'bold 10px Arial'; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.textAlign = 'right'; ctx.fillText(cw.short + '  ▾', x + w - 10, y + 15);
+  if (player.reloadT > 0) {
+    const k = 1 - player.reloadT / cw.reload; ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(x + 30, y + h - 5, w - 40, 3); ctx.fillStyle = '#f2c14e'; ctx.fillRect(x + 30, y + h - 5, (w - 40) * k, 3);
+  }
+  // money
+  moneyShown = lerp(moneyShown, money, 0.15); if (Math.abs(moneyShown - money) < 1) moneyShown = money;
+  outlined('$' + Math.round(moneyShown).toLocaleString('en-US'), VW - 24, y + h + 40, 36, '#73d873', 'right', '#0d2a0d');
+  // stars
+  if (wanted > 0) {
+    const flash = seenT > 1.5, sx = VW - 24 - 15, sy = y + h + 70;
+    for (let k = 0; k < 5; k++) {
+      const px = sx - k * 32, on = (4 - k) < wanted, pulse = starPulse > 0 && on ? 1 + Math.sin(starPulse * 18) * 0.18 : 1;
+      starPath(ctx, px, sy, 13 * pulse); ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.stroke();
+      if (on) { ctx.fillStyle = flash ? (Math.floor(gameTime * 3) % 2 ? '#ffffff' : '#7d7d7d') : '#fff'; ctx.fill(); }
+      else { ctx.fillStyle = 'rgba(70,70,70,.55)'; ctx.fill(); }
+    }
+  }
+}
+
+// ---------- weapon wheel ----------
+function wheelHover() {
+  const cx = VW / 2, cy = VH / 2, dx = mouse.x - cx, dy = mouse.y - cy;
+  if (hyp(dx, dy) < 60) return -1;
+  const a = Math.atan2(dy, dx); return ((Math.round((a + PI / 2) / (PI / 2)) % 4) + 4) % 4;
+}
+function drawWheel() {
+  const cx = VW / 2, cy = VH / 2, r0 = 92, r1 = 220;
+  wheel.hover = wheelHover();
+  ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.fillRect(0, 0, VW, VH);
+  for (let k = 0; k < 4; k++) {
+    const ca = -PI / 2 + k * PI / 2, a0 = ca - PI / 4 + 0.03, a1 = ca + PI / 4 - 0.03, hv = wheel.hover === k, cur = player.cur === k;
+    ctx.beginPath(); ctx.arc(cx, cy, r1 + (hv ? 8 : 0), a0, a1); ctx.arc(cx, cy, r0, a1, a0, true); ctx.closePath();
+    const own = player.owned[k];
+    ctx.fillStyle = !own ? 'rgba(18,18,18,.55)' : hv ? 'rgba(245,245,245,.92)' : 'rgba(18,18,18,.82)'; ctx.fill();
+    ctx.strokeStyle = cur ? '#f2a83a' : 'rgba(255,255,255,.25)'; ctx.lineWidth = cur ? 3 : 1.5; ctx.stroke();
+    const ix = cx + Math.cos(ca) * 158, iy = cy + Math.sin(ca) * 158;
+    weaponIcon(ctx, k, ix, iy - 6, 0.82, !own ? '#4a4a4a' : hv ? '#111' : '#eee');
+    ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.fillStyle = hv && own ? '#111' : '#cfcfcf';
+    const am = player.ammo[k]; ctx.fillText(own ? `${am.mag} / ${am.res}` : 'LOCKED', ix, iy + 34);
+    ctx.font = 'bold 11px Arial'; ctx.fillStyle = hv ? '#333' : '#888'; ctx.fillText(String(k + 1), ix + (k === 1 ? 50 : k === 3 ? -50 : 0), iy + (k === 0 ? -42 : k === 2 ? 46 : -40));
+  }
+  ctx.fillStyle = 'rgba(10,10,10,.9)'; circ(ctx, cx, cy, r0 - 6); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 1.5; ctx.stroke();
+  const show = wheel.hover >= 0 ? wheel.hover : player.cur;
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `italic 22px ${FONT}`; ctx.fillText(WEAP[show].name.toUpperCase(), cx, cy - 2);
+  ctx.font = 'bold 11px Arial'; ctx.fillStyle = '#aaa'; ctx.fillText(!player.owned[show] ? 'earn it in the story' : wheel.byTab ? 'release TAB to select' : touchOn() ? 'tap to select' : 'click to select', cx, cy + 20);
+  const w = WEAP[show]; ctx.fillStyle = '#777'; ctx.fillText(`DMG ${w.dmg * w.pellets}  ·  ${w.auto ? 'AUTO' : 'SEMI'}`, cx, cy + 36);
+}
+function openWheel(byTab) { if (player.dead) return; wheel.open = true; wheel.byTab = byTab; }
+function selectWeapon(k) { if (k < 0 || k > 3 || k === player.cur || !player.owned[k]) return; player.cur = k; player.wpn = k; player.reloadT = 0; player.fireCool = 0.25; SND.click(); }
+function closeWheel(select) { if (!wheel.open) return; if (select) selectWeapon(wheelHover()); wheel.open = false; }
+function onTabUp() { if (wheel.open && wheel.byTab) closeWheel(true); }
+function onHudClick() {
+  if (!started || paused) return true;
+  if (STORY.cut) { STORY.tap(mouse.x, mouse.y); return true; }
+  if (wheel.open) { closeWheel(true); return true; }
+  const pr = pauseRect(); if (mouse.x > pr.x && mouse.x < pr.x + pr.w && mouse.y > pr.y && mouse.y < pr.y + pr.h) { openPause(); return true; }
+  const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
+  return false;
+}
+function onWheelScroll(d) { if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 4; i++) { k = (k + d + 4) % 4; if (player.owned[k]) break; } selectWeapon(k); }
+
+// ---------- misc HUD ----------
+function drawPauseBtn() {
+  const r = pauseRect(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rr(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(r.x + 15, r.y + 13, 5, 20); ctx.fillRect(r.x + 26, r.y + 13, 5, 20);
+}
+function drawHUD() {
+  const T = touchOn();
+  if (STORY.cut) { drawStoryHUD(); return; }
+  drawMinimap(); drawWeaponPanel(); drawPauseBtn();
+  // location: bottom-right on desktop, under the minimap on touch
+  const f = player.inCar || player, dname = DNAMES[distAt(f.x, f.y)];
+  if (dname !== areaLabel.text) { areaLabel.text = dname; areaLabel.t = 4; }
+  if (areaLabel.t > 0) areaLabel.t -= hudDt;
+  const st = streetName(f.x, f.y), mR = mmR();
+  const lx = T ? 22 : VW - 24, la = T ? 'left' : 'right', ly = T ? 22 + mR * 2 + 52 : VH - 26;
+  if (T) { outlined(st, lx, ly + 24, 18, '#fff', la); ctx.globalAlpha = areaLabel.t > 0 ? 1 : 0.8; outlined(dname, lx, ly, areaLabel.t > 0 ? 26 : 18, areaLabel.t > 0 ? '#f2a83a' : '#ddd', la); }
+  else { outlined(st, lx, ly, 22, '#fff', la); ctx.globalAlpha = areaLabel.t > 0 ? 1 : 0.75; outlined(dname, lx, VH - 54, areaLabel.t > 0 ? 34 : 20, areaLabel.t > 0 ? '#f2a83a' : '#ddd', la); }
+  ctx.globalAlpha = 1;
+  if (player.inCar) {
+    const c = player.inCar, kmh = Math.round(Math.abs(c.speed) / 13 * 3.6);
+    const sx = 22, sy = T ? ly + 64 : VH - 26;
+    if (carLabel.t > 0) { carLabel.t -= hudDt; ctx.globalAlpha = clamp(carLabel.t, 0, 1); outlined(carLabel.text, T ? VW / 2 : VW - 24, T ? 110 : VH - 98, 30, '#fff', T ? 'center' : 'right'); ctx.globalAlpha = 1; }
+    outlined(kmh + ' KM/H', sx, sy, 30, '#fff', 'left');
+    const by = T ? sy + 14 : VH - 70;
+    const hpf = clamp(c.hp / c.T.hp, 0, 1); ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(22, by, 150, 8); ctx.fillStyle = hpf > 0.5 ? '#e0e0e0' : hpf > 0.25 ? '#f2c14e' : '#ff4a4a'; ctx.fillRect(23, by + 1, 148 * hpf, 6);
+    ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#bbb'; ctx.fillText('VEHICLE', 22, by - 4);
+  }
+  // notices
+  let ny = 44;
+  for (let i = notices.length - 1; i >= 0; i--) {
+    const n = notices[i]; n.life -= hudDt; if (n.life <= 0) { notices.splice(i, 1); continue; }
+    ctx.globalAlpha = clamp(n.life * 2, 0, 1); ctx.font = 'bold 15px system-ui, -apple-system, Arial, sans-serif'; const w = ctx.measureText(n.t).width + 28;
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(VW / 2 - w / 2, ny - 18, w, 28); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(n.t, VW / 2, ny + 1); ny += 34;
+  }
+  ctx.globalAlpha = 1;
+  // contextual hint (keyboard players; touch players get the HIJACK button)
+  if (!T && !player.inCar && !player.seq && !player.dead) {
+    const c = nearestEnterable();
+    if (c) { ctx.font = 'bold 14px Arial'; const t = c.driver ? 'Press F to hijack' : 'Press F to enter'; const w = ctx.measureText(t).width + 26; ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(22, VH - 58, w, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 35, VH - 37); }
+  }
+  // hurt vignette
+  if (player.hurtFlash > 0) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VH * 0.8); g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, `rgba(160,0,0,${player.hurtFlash * 0.7})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
+  if (player.hp < 30 && !player.dead) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VH * 0.85); g.addColorStop(0, 'rgba(120,0,0,0)'); g.addColorStop(1, `rgba(120,0,0,${0.25 + Math.sin(gameTime * 6) * 0.1})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
+  drawObjectiveArrow();
+  drawStoryHUD();
+  if (T) drawTouch();
+  if (wheel.open) drawWheel();
+  // aim: crosshair for mouse, laser sight and lock ring for touch
+  if (!player.dead && started) {
+    if (T) {
+      const src = player.inCar || player;
+      if (TC.aim.on && TC.aim.mag > 0.18) {
+        const z = cam.zoom, x0 = VW / 2 + (src.x - cam.x) * z, y0 = VH / 2 + (src.y - cam.y) * z, L = Math.min(WEAP[player.cur].range, 420) * z;
+        const g = ctx.createLinearGradient(x0, y0, x0 + Math.cos(TC.aimA) * L, y0 + Math.sin(TC.aimA) * L); g.addColorStop(0, TC.fire ? 'rgba(255,70,50,.7)' : 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = g; ctx.lineWidth = 1.6; line(ctx, x0 + Math.cos(TC.aimA) * 14 * z, y0 + Math.sin(TC.aimA) * 14 * z, x0 + Math.cos(TC.aimA) * L, y0 + Math.sin(TC.aimA) * L);
+        if (TC.lock) { const lx2 = VW / 2 + (TC.lock.x - cam.x) * z, ly2 = VH / 2 + (TC.lock.y - cam.y) * z; ctx.strokeStyle = '#ff5040'; ctx.lineWidth = 2; circ(ctx, lx2, ly2, 13 + Math.sin(gameTime * 10) * 1.5); ctx.stroke(); }
+      }
+      if (player.reloadT > 0) { const z = cam.zoom, x0 = VW / 2 + (src.x - cam.x) * z, y0 = VH / 2 + (src.y - cam.y) * z; ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x0, y0, 24, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / WEAP[player.cur].reload)); ctx.stroke(); }
+    } else {
+      const x = mouse.x, y = mouse.y, sp = WEAP[player.cur].spread * 140 + 4;
+      ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3.5; ctx.lineCap = 'butt';
+      const cross = () => { line(ctx, x - sp - 7, y, x - sp, y); line(ctx, x + sp, y, x + sp + 7, y); line(ctx, x, y - sp - 7, x, y - sp); line(ctx, x, y + sp, x, y + sp + 7); };
+      if (wheel.open) { ctx.fillStyle = '#fff'; circ(ctx, x, y, 3); ctx.fill(); }
+      else { cross(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; cross(); ctx.fillStyle = '#fff'; circ(ctx, x, y, 1.4); ctx.fill(); }
+      if (player.reloadT > 0) { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, sp + 12, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / WEAP[player.cur].reload)); ctx.stroke(); }
+    }
+  }
+  if (player.dead) {
+    const k = clamp(wastedT / 1.2, 0, 1);
+    ctx.fillStyle = `rgba(0,0,0,${0.35 * k})`; ctx.fillRect(0, VH / 2 - 60, VW, 110);
+    ctx.globalAlpha = k; outlined('WASTED', VW / 2, VH / 2 + 26, 96, '#d72f2f', 'center'); ctx.globalAlpha = 1;
+  }
+  if (SET.fps) { ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#0f0'; ctx.fillText(`${PERF.shown} fps · ${Q.name} · ${Math.round(DPR * 100) / 100}x`, 22 + mR * 2 + 84, 40); }
+}

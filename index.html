@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Port Valor</title>
+<meta name="claude:search" content="A top-down open-world crime game set in a fictional city with downtown towers, uptown brownstones and leafy suburbs. Play an eight-chapter story campaign with cutscenes and missions, or free roam: hijack cars with a full drag-out animation, drive with a working radio, and fight police across a five-star wanted level. Built for tablets with touch sticks, a weapon wheel, a circular minimap and synthesized sound.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=swap" rel="stylesheet">
+<style>
+:root{--acc:#f2a83a;--ink:#f1efe9;--dim:#a19d94;--bg:#07090c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+canvas{display:block;touch-action:none;cursor:crosshair}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#ui{position:fixed;inset:0;display:none;grid-template-columns:minmax(300px,440px) minmax(0,1fr);background:linear-gradient(90deg,rgba(5,7,10,.94) 0,rgba(5,7,10,.82) 34%,rgba(5,7,10,.25) 70%,rgba(5,7,10,.1));z-index:5;touch-action:pan-y}
+#ui.on{display:grid}
+#ui.pause{background:rgba(5,7,10,.78)}
+.side{display:flex;flex-direction:column;padding:clamp(22px,5vh,56px) clamp(20px,4vw,48px);gap:clamp(14px,3vh,28px);overflow-y:auto}
+h1{font:400 clamp(54px,9vw,92px)/.9 Anton,Impact,"Arial Narrow",sans-serif;margin:0;color:#fff;text-shadow:4px 4px 0 #000;font-style:italic}
+h1 span{color:var(--acc);display:block}
+.tag{margin:-6px 0 0;color:var(--dim);font-size:15px}
+#nav{display:flex;flex-direction:column;gap:2px}
+#nav button{font:400 clamp(26px,4.2vh,36px)/1 Anton,Impact,sans-serif;text-align:left;padding:10px 14px;min-height:52px;color:#d8d4cc;border-left:4px solid transparent;transition:background .12s,color .12s}
+#nav button:hover,#nav button.sel{color:#fff;background:linear-gradient(90deg,rgba(242,168,58,.22),rgba(242,168,58,0));border-left-color:var(--acc)}
+.foot{margin-top:auto;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;color:#77736b;font-size:13px}
+.foot button{color:#c9c4ba;border:1px solid #3a3a3a;padding:8px 14px;min-height:40px;border-radius:4px;font-size:14px}
+.panel{align-self:center;justify-self:start;margin:24px clamp(16px,4vw,48px);width:min(620px,calc(100% - 32px));max-height:calc(100% - 48px);overflow-y:auto;background:rgba(12,14,18,.9);border-top:4px solid var(--acc);padding:clamp(18px,3vw,30px);display:none;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.panel.on{display:block}
+.panel h2{font:400 34px/1 Anton,Impact,sans-serif;margin:0 0 4px;color:#fff;font-style:italic}
+.panel .sub{color:var(--dim);margin:0 0 18px;font-size:15px}
+.big{display:block;width:100%;text-align:left;background:var(--acc);color:#111;font:400 24px/1.1 Anton,Impact,sans-serif;padding:14px 18px;min-height:56px;margin-bottom:16px}
+.big small{display:block;font:600 13px system-ui,sans-serif;opacity:.75;margin-top:2px}
+ol.ch{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ol.ch li{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 10px;background:rgba(255,255,255,.04);min-height:54px}
+ol.ch .n{font:400 26px Anton,Impact,sans-serif;color:#6b675f;text-align:center}
+ol.ch li.done .n{color:var(--acc)}
+ol.ch li.next{background:rgba(242,168,58,.12)}
+ol.ch .t{font-weight:700;color:#fff}
+ol.ch .t small{display:block;font-weight:400;color:var(--dim);font-size:13px}
+ol.ch li.locked .t{color:#6b675f}
+ol.ch button{border:1px solid #555;padding:8px 14px;min-height:44px;min-width:84px;font-weight:700;font-size:14px;border-radius:3px}
+ol.ch li.next button{background:var(--acc);color:#111;border-color:var(--acc)}
+.lockt{color:#6b675f;font-size:13px;padding-right:8px}
+.danger{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;color:var(--dim);font-size:14px}
+.danger button{border:1px solid #6a2a2a;color:#ff9b9b;padding:8px 14px;min-height:44px;border-radius:3px}
+.row{display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr);gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.row>span{color:#e6e2da;font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{border:1px solid #444;padding:8px 12px;min-height:44px;min-width:64px;font-weight:700;font-size:14px;color:#cfcac0}
+.seg button.on{background:var(--acc);border-color:var(--acc);color:#111}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px;margin:0}
+.note{color:var(--dim);font-size:14px;margin:12px 0 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+.cols h3{font:400 20px Anton,Impact,sans-serif;color:var(--acc);margin:0 0 8px;font-style:italic}
+dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:14px}
+dt{color:#fff;font-weight:700;white-space:nowrap}
+dd{margin:0;color:#c9c4ba}
+#prompt{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);z-index:6}
+#prompt.on{display:flex}
+#prompt .box{background:#101317;border-top:4px solid #e04848;padding:26px;width:min(440px,calc(100% - 32px))}
+#prompt h2{font:400 34px/1 Anton,Impact,sans-serif;margin:0 0 6px;color:#ff6a5a;font-style:italic}
+#prompt p{margin:0 0 20px;color:#d8d4cc}
+#prompt .acts{display:flex;gap:10px;flex-wrap:wrap}
+#prompt button{padding:10px 20px;min-height:48px;font:400 20px Anton,Impact,sans-serif;border:1px solid #555}
+#prompt button.pri{background:var(--acc);color:#111;border-color:var(--acc)}
+#rot{display:none}
+#ui.pause #load{display:none}
+@media (max-width:760px){#ui{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);background:rgba(5,7,10,.85)}.side{padding-bottom:8px}.foot{display:none}.panel{margin:0 16px 16px;align-self:start;width:auto}#nav{flex-direction:row;flex-wrap:wrap}#nav button{font-size:24px;min-height:48px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Port Valor game view"></canvas>
+<div id="ui" class="on">
+  <div class="side">
+    <div>
+      <h1 id="logo">PORT <span>VALOR</span></h1>
+      <p class="tag" id="tag">Downtown · Uptown · Suburbs</p>
+    </div>
+    <nav id="nav"></nav>
+    <div class="foot"><span id="load">Building the city…</span><button id="fsBtn" data-k="fs" hidden>Full screen</button></div>
+  </div>
+  <section class="panel" id="panel" aria-live="polite"></section>
+</div>
+<div id="prompt" role="dialog" aria-modal="true" aria-labelledby="pTitle">
+  <div class="box">
+    <h2 id="pTitle">Mission failed</h2>
+    <p id="pText"></p>
+    <div class="acts"><button class="pri" id="pRetry">Retry</button><button id="pLater">Not now</button></div>
+  </div>
+</div>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/peds.js"></script>
+<script src="js/cars.js"></script>
+<script src="js/combat.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/touch.js"></script>
+<script src="js/story.js"></script>
+<script src="js/main.js"></script>
+<script src="js/menu.js"></script>
+</body>
+</html>

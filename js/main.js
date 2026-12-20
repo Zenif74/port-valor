@@ -1,0 +1,414 @@
+'use strict';
+// ================= MAIN: player, hijack sequence, game loop, rendering =================
+let money = 250, moneyShown = 250, frameNo = 0, timeScale = 1, started = false, paused = false, gameMode = null, wastedT = 0;
+const cam = { x: 0, y: 0, zoom: 1, shake: 0 };
+const SPAWN = { x: XS[5] + PO, y: YS[5] + PO };
+
+const player = makePed(finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: '#4a3022', pantC: '#2f3e5c', shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }), SPAWN.x, SPAWN.y, false);
+Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [true, true, true, true], stepN: 0 });
+
+function onScreen(x, y, m) { return Math.abs(x - cam.x) < VW / 2 / cam.zoom + m && Math.abs(y - cam.y) < VH / 2 / cam.zoom + m; }
+function playerDamage(d) {
+  if (player.dead || d <= 0) return;
+  player.sinceHurt = 0; player.hurtFlash = Math.min(1, player.hurtFlash + d / 30);
+  const a = Math.min(player.armor, d * 0.7); player.armor -= a; player.hp -= d - a;
+  if (player.hp <= 0) { player.hp = 0; die(); }
+}
+function die() {
+  player.dead = true; wastedT = 0; wheel.open = false; SND.wasted(); touchReset(); STORY.onDeath();
+  if (player.seq) { const c = player.seq.c; if (c.ai) c.ai.mode = 'traffic'; player.seq = null; }
+  if (!player.inCar) { player.state = 'dead'; player.vx = player.vy = 0; }
+}
+function respawn() {
+  if (player.inCar) { player.inCar.player = false; player.inCar = null; }
+  const sp = gameMode === 'story' ? LOC.home : SPAWN;
+  Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0 });
+  const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
+  clearWanted(); if (heli) heli.leave = true;
+  for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
+  for (const w of player.ammo) w.mag = Math.max(w.mag, 1);
+}
+
+// ---------- entering / hijacking ----------
+function nearestEnterable() {
+  let best = null, bd = 64;
+  for (const c of activeCars) {
+    if (c.wreck || c.player) continue;
+    const dp = doorLocal(c), dw = l2w(c, dp.x, dp.y + 6);
+    const d = Math.min(hyp(dw.x - player.x, dw.y - player.y), hyp(c.x - player.x, c.y - player.y) - c.l * 0.3);
+    if (d < bd && Math.abs(c.speed) < 140) { bd = d; best = c; }
+  }
+  return best;
+}
+function startEnter(c) {
+  player.seq = { c, type: c.driver ? 'hijack' : 'enter', phase: 'approach', t: 0, total: 0, punches: 0 };
+  if (c.ai) c.ai.mode = 'hold';
+}
+function startExit() {
+  const c = player.inCar; if (!c) return;
+  player.seq = { c, type: 'exit', phase: Math.abs(c.speed) > 40 ? 'stop' : 'eopen', t: 0, total: 0 };
+}
+function setPlayerAt(c, lx, ly) { const p = l2w(c, lx, ly); player.x = p.x; player.y = p.y; }
+function runSeq(dt) {
+  const S = player.seq, c = S.c; S.t += dt; S.total += dt;
+  player.pose = null; player.running = false;
+  const dl = doorLocal(c), st = seatLocal(c);
+  c.thr = 0; c.brk = 1; c.steer *= 0.9;
+  const next = ph => { S.phase = ph; S.t = 0; };
+  switch (S.phase) {
+    case 'approach': {
+      const lp = w2l(c, player.x, player.y), hl = c.l / 2 + 13, hw = c.w / 2 + 12, sx = lp.x >= dl.x ? 1 : -1;
+      let tl;
+      if (lp.y < -c.w / 2 - 4) tl = { x: dl.x, y: dl.y };
+      else if (Math.abs(lp.x) >= hl - 4) tl = { x: sx * hl, y: -hw };
+      else tl = { x: sx * hl, y: hw };
+      const tw = l2w(c, tl.x, tl.y), dx = tw.x - player.x, dy = tw.y - player.y, d = hyp(dx, dy);
+      const spd = 150;
+      if (d > 2) { player.vx = dx / d * Math.min(spd, d / dt); player.vy = dy / d * Math.min(spd, d / dt); player.x += player.vx * dt; player.y += player.vy * dt; player.running = true; }
+      animPed(player, dt, true);
+      const dd = l2w(c, dl.x, dl.y);
+      if (hyp(dd.x - player.x, dd.y - player.y) < 4 && Math.abs(c.speed) < 18) { player.vx = player.vy = 0; next('open'); SND.door(c.x, c.y); }
+      if (S.total > 5 || hyp(c.x - player.x, c.y - player.y) > 220) { if (c.ai) c.ai.mode = 'traffic'; player.seq = null; }
+      break;
+    }
+    case 'open': {
+      setPlayerAt(c, dl.x, dl.y); player.a = lerp(player.a, c.a + PI / 2, 0.3); player.moveAmt = 0;
+      player.pose = 'reach'; player.poseT = clamp(S.t / 0.2, 0, 1);
+      c.door = ease((S.t - 0.12) / 0.3);
+      if (S.t >= 0.42) {
+        if (S.type === 'hijack' && c.driver) {
+          const d = makePed(c.driver.look, 0, 0, c.driver.isCop); d.state = 'dragged'; d.pose = 'flail'; S.drv = d; peds.push(d);
+          const wasCop = c.isCop;
+          if (copsWitness(player.x, player.y, 600) || wasCop) crime(wasCop ? 'copcar' : 'hijack');
+          c.driver = null; alertPeds(c.x, c.y, 200);
+          next('grab');
+        } else next('enter');
+      }
+      break;
+    }
+    case 'grab': {
+      setPlayerAt(c, dl.x, dl.y); player.a = c.a + PI / 2; player.pose = 'pull'; player.poseT = clamp(S.t / 0.35, 0, 1);
+      const k = ease(S.t / 0.35), d = S.drv, p0 = l2w(c, st.x, st.y), p1 = l2w(c, dl.x + 5, -(c.w / 2 + 4));
+      d.x = lerp(p0.x, p1.x, k); d.y = lerp(p0.y, p1.y, k); d.a = c.a - PI / 2 + Math.sin(S.t * 30) * 0.15; d.pose = 'flail';
+      if (S.t >= 0.35) next('punch');
+      break;
+    }
+    case 'punch': {
+      setPlayerAt(c, dl.x, dl.y - 1.5); player.a = c.a + PI / 2;
+      const d = S.drv, base = l2w(c, dl.x + 5, -(c.w / 2 + 4));
+      const hits = [0.18, 0.5], dur = 0.78;
+      let pk = 0; for (const h of hits) { const u = (S.t - h + 0.12) / 0.2; if (u > 0 && u < 1) pk = Math.sin(u * PI); }
+      player.pose = 'punch'; player.punch = pk;
+      for (let i = 0; i < hits.length; i++) if (S.punches === i && S.t >= hits[i]) {
+        S.punches++; SND.punch(d.x, d.y); cam.shake = Math.max(cam.shake, 4); d.snap = 0.12;
+        addP({ t: 'impact', x: d.x, y: d.y, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 9 });
+        if (Math.random() < 0.6) bleed(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
+        d.hp -= 8;
+      }
+      if (d.snap > 0) d.snap -= dt;
+      const jx = (d.snap > 0 ? -Math.cos(c.a + PI / 2) * 3 : 0), jy = (d.snap > 0 ? -Math.sin(c.a + PI / 2) * 3 : 0);
+      d.x = base.x + jx; d.y = base.y + jy; d.a = c.a - PI / 2 + (d.snap > 0 ? 0.5 : Math.sin(S.t * 25) * 0.12); d.pose = 'flail';
+      if (S.t >= dur) {
+        next('throw');
+        const dir = l2w(c, -0.45, -1); const vx = dir.x - c.x, vy = dir.y - c.y, m = hyp(vx, vy);
+        d.state = 'ragdoll'; d.vx = vx / m * 250; d.vy = vy / m * 250; d.spinV = rand(-9, 9); d.timer = 1.5; d.pose = null; d.a = c.a + PI / 2;
+        SND.thud(d.x, d.y);
+      }
+      break;
+    }
+    case 'throw': {
+      setPlayerAt(c, dl.x, dl.y); player.pose = 'throw'; player.poseT = clamp(S.t / 0.3, 0, 1);
+      player.a = c.a + PI / 2 - ease(S.t / 0.35) * 0.9;
+      if (S.t >= 0.4) next('enter');
+      break;
+    }
+    case 'enter': {
+      const k = ease(S.t / 0.42), p0 = l2w(c, dl.x, dl.y), p1 = l2w(c, st.x, st.y);
+      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a + PI / 2 - 0.4, c.a, k);
+      player.under = true; player.moveAmt = 0.6; player.ph += dt * 10;
+      if (S.t >= 0.42) { next('close'); player.hidden = true; player.inCar = c; c.player = true; }
+      break;
+    }
+    case 'close': {
+      c.door = 1 - ease(S.t / 0.25);
+      if (S.t >= 0.25) {
+        c.door = 0; SND.slam(c.x, c.y); cam.shake = Math.max(cam.shake, 2);
+        c.ai = null; c.parked = false; c.sleep = false; c.temp = false; c.siren = false; c.deployed = true;
+        player.seq = null; player.under = false; player.hidden = true;
+        carLabel.text = c.T.name; carLabel.t = 3;
+        if (S.type === 'hijack') notify('Hijacked a ' + c.T.name);
+      }
+      break;
+    }
+    case 'stop': { player.hidden = true; if (Math.abs(c.speed) < 30) next('eopen'); break; }
+    case 'eopen': {
+      c.door = ease(S.t / 0.28); player.hidden = true;
+      if (S.t >= 0.3) { next('eout'); player.hidden = false; player.under = true; c.player = false; player.inCar = null; SND.door(c.x, c.y); }
+      break;
+    }
+    case 'eout': {
+      const k = ease(S.t / 0.38), p0 = l2w(c, st.x, st.y), p1 = l2w(c, dl.x, dl.y);
+      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a, c.a - PI / 2, k);
+      player.moveAmt = 0.6; player.ph += dt * 10; if (k > 0.6) player.under = false;
+      if (S.t >= 0.38) next('eclose');
+      break;
+    }
+    case 'eclose': {
+      c.door = 1 - ease(S.t / 0.22); player.pose = 'reach'; player.poseT = 1 - S.t / 0.22;
+      if (S.t >= 0.22) { c.door = 0; SND.slam(c.x, c.y); player.seq = null; player.under = false; c.thr = 0; c.brk = 0.3; }
+      break;
+    }
+  }
+}
+
+// ---------- player update ----------
+function startReload() { const w = WEAP[player.cur], am = player.ammo[player.cur]; if (am.res <= 0 || am.mag >= w.mag || player.reloadT > 0) return; player.reloadT = w.reload; SND.reload(player.cur); }
+function finishReload() { const w = WEAP[player.cur], am = player.ammo[player.cur], n = Math.min(w.mag - am.mag, am.res); am.mag += n; am.res -= n; }
+function handleShooting(dt) {
+  if (wheel.open || player.seq) return;
+  const w = WEAP[player.cur], am = player.ammo[player.cur];
+  if (keysPressed.KeyR) startReload();
+  const tf = touchOn() && TC.fire, want = tf || (w.auto ? mouse.down : mouse.clicked);
+  if (!want || player.fireCool > 0 || player.reloadT > 0 || !player.owned[player.cur]) return;
+  if (am.mag <= 0) { if (am.res > 0) startReload(); else if (mouse.clicked || tf) { SND.click(); player.fireCool = 0.4; } return; }
+  am.mag--; player.fireCool = w.rate + (tf && !w.auto ? 0.16 : 0);
+  let ox, oy, ang;
+  if (player.inCar) { const c = player.inCar; ang = Math.atan2(mouse.wy - c.y, mouse.wx - c.x); ox = c.x + Math.cos(ang) * (c.w / 2 + 8); oy = c.y + Math.sin(ang) * (c.w / 2 + 8); }
+  else { ang = player.a; ox = player.x + Math.cos(ang) * w.len - Math.sin(ang) * 1; oy = player.y + Math.sin(ang) * w.len + Math.cos(ang) * 1; }
+  const moving = hyp(player.vx, player.vy) > 60 || player.inCar;
+  for (let k = 0; k < w.pellets; k++) fireRay(ox, oy, ang + (Math.random() - 0.5) * 2 * w.spread * (moving ? 1.4 : 1), w.range * (w.pellets > 1 ? rand(0.75, 1) : 1), w.dmg, player);
+  addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, a: ang });
+  addP({ t: 'smoke', x: ox, y: oy, vx: Math.cos(ang) * 30, vy: Math.sin(ang) * 30, life: 0.6, max: 0.6, s: 3, g: 10, c: 170 });
+  if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP({ t: 'shell', x: player.x + Math.cos(ang) * 8, y: player.y + Math.sin(ang) * 8, vx: -Math.sin(ang) * rand(60, 110) + rand(-20, 20), vy: Math.cos(ang) * rand(60, 110) + rand(-20, 20), life: 2.5, max: 2.5, r: rand(0, TAU) });
+  SND.shot(player.cur, ox, oy); cam.shake = Math.max(cam.shake, w.recoil);
+  alertPeds(ox, oy, 480);
+  if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
+  if (am.mag === 0 && am.res > 0) startReload();
+}
+function updatePlayer(dt) {
+  const P = player;
+  if (P.dead) { wastedT += dt; if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
+  P.sinceHurt += dt; if (P.hurtFlash > 0) P.hurtFlash = Math.max(0, P.hurtFlash - dt * 1.5);
+  if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
+  P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
+  for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
+  if (keysPressed.KeyM) setMuted(!muted);
+  if (keysPressed.KeyQ) cycleStation();
+  if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
+  if (P.seq) { runSeq(dt); return; }
+  const T = touchOn(), TM = TC.move;
+  if (P.inCar) {
+    const c = P.inCar;
+    if (c.wreck && !c.burning) { /* stuck in wreck: allow exit */ }
+    const up = keys.KeyW || keys.ArrowUp, dn = keys.KeyS || keys.ArrowDown, lf = keys.KeyA || keys.ArrowLeft, rt = keys.KeyD || keys.ArrowRight;
+    c.thr = (up ? 1 : 0) - (dn ? 1 : 0); c.brk = 0; c.hb = !!keys.Space;
+    let ts = (rt ? 1 : 0) - (lf ? 1 : 0);
+    if (T && TM.on && TM.mag > 0.15 && !dn) { // point-to-drive: the car turns toward the stick direction
+      const da = wrapA(TM.a - c.a);
+      if (c.tRev) { if (Math.abs(da) < 1.5 || c.speed > 80) c.tRev = false; } else if (Math.abs(da) > 2.25 && c.speed < 60) c.tRev = true;
+      if (c.tRev) { c.thr = -Math.min(1, TM.mag * 1.2); ts = clamp(-wrapA(TM.a - c.a - PI) * 2.2, -1, 1); }
+      else { c.thr = Math.abs(da) > 2 && c.speed > 60 ? -1 : Math.min(1, TM.mag * 1.15); ts = clamp(da * 2.2, -1, 1); }
+    }
+    c.steer = lerp(c.steer, ts, Math.min(1, dt * (ts ? 6 : 10)));
+    if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
+    c.braking = (dn && c.speed > 20) || c.hb;
+    P.x = c.x; P.y = c.y;
+    if (keysPressed.KeyH) { SND.horn(c.x, c.y); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120); }
+    if (c.isCop && keysPressed.KeyG) { c.siren = !c.siren; SND.ui(); }
+    handleShooting(dt);
+    if (keysPressed.KeyF || keysPressed.KeyE) startExit();
+    return;
+  }
+  // on foot
+  let mx = 0, my = 0;
+  if (keys.KeyW || keys.ArrowUp) my -= 1; if (keys.KeyS || keys.ArrowDown) my += 1; if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
+  const len = hyp(mx, my); if (len) { mx /= len; my /= len; }
+  let spd = keys.ShiftLeft || keys.ShiftRight ? 168 : 96;
+  if (T && TM.on && TM.mag > 0.12) { mx = TM.dx; my = TM.dy; spd = TM.mag > 0.93 || keys.ShiftLeft ? 168 : 96 * Math.min(1, TM.mag / 0.8 + 0.15); }
+  P.vx = lerp(P.vx, mx * spd, Math.min(1, dt * 12)); P.vy = lerp(P.vy, my * spd, Math.min(1, dt * 12));
+  P.x += P.vx * dt; P.y += P.vy * dt; pushObj(P, 7, false);
+  P.running = hyp(P.vx, P.vy) > 120;
+  if (T) {
+    const a = touchAim(P.x, P.y);
+    if (a !== null) P.a = a; else if (hyp(P.vx, P.vy) > 20) P.a += wrapA(Math.atan2(P.vy, P.vx) - P.a) * Math.min(1, dt * 10);
+    mouse.wx = P.x + Math.cos(P.a) * (a !== null ? 160 : 40); mouse.wy = P.y + Math.sin(P.a) * (a !== null ? 160 : 40);
+  } else P.a = Math.atan2(mouse.wy - P.y, mouse.wx - P.x);
+  P.wpn = P.cur; P.pose = P.reloadT > 0 ? null : 'gun';
+  animPed(P, dt, false);
+  const sn = Math.floor(P.ph / PI); if (sn !== P.stepN) { P.stepN = sn; if (P.moveAmt > 0.3) SND.step(P.x, P.y, P.running); }
+  handleShooting(dt);
+  if (keysPressed.KeyF || keysPressed.KeyE) { const c = nearestEnterable(); if (c) startEnter(c); }
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i]; if (hyp(p.x - P.x, p.y - P.y) > 22) continue;
+    collect(p); pickups.splice(i, 1);
+  }
+}
+function collect(p) {
+  if (p.type === 'cash') { money += p.amt; floatText(p.x, p.y - 10, '+$' + p.amt); SND.cash(); }
+  else if (p.type === 'pkg') { p.got = true; floatText(p.x, p.y - 10, p.label.toUpperCase(), '#9ef09e'); SND.pkg(); }
+  else { const w = WEAP[player.cur]; player.ammo[player.cur].res += w.mag * 2; floatText(p.x, p.y - 10, '+AMMO', '#f2c14e'); SND.ammo(); }
+}
+
+// ---------- world management ----------
+let spawnT = 0, zoomMul = 1;
+function manage(dt) {
+  spawnT -= dt; if (spawnT > 0) return; spawnT = 0.12;
+  const f = player.inCar || player, d = distAt(f.x, f.y);
+  const pedTarget = Math.round([64, 44, 22][d] * Q.ped), carTarget = Math.round([30, 24, 15][d] * Q.car);
+  let np = 0; for (const p of peds) if (!p.dead && !p.isCop) np++;
+  for (let k = 0; k < 6 && np < pedTarget; k++) if (spawnPed(f.x, f.y)) np++;
+  let nc = 0; for (const c of cars) if (c.temp && c.driver && c.ai && c.ai.mode === 'traffic') nc++;
+  for (let k = 0; k < 4 && nc < carTarget; k++) if (spawnTraffic(f.x, f.y)) nc++;
+  for (let i = peds.length - 1; i >= 0; i--) {
+    const p = peds[i], dd = hyp(p.x - f.x, p.y - f.y);
+    if (p.mission) continue;
+    if (dd > 2500 || (p.dead && dd > 1900 && !onScreen(p.x, p.y, 50))) peds.splice(i, 1);
+  }
+  let dead = 0; for (const p of peds) if (p.dead) dead++;
+  if (dead > 45) { let far = -1, fd = 0; peds.forEach((p, i) => { if (p.dead) { const dd = hyp(p.x - f.x, p.y - f.y); if (dd > fd && !onScreen(p.x, p.y, 20)) { fd = dd; far = i; } } }); if (far >= 0) peds.splice(far, 1); }
+  for (let i = cars.length - 1; i >= 0; i--) {
+    const c = cars[i]; if (!c.temp || c.player || (player.seq && player.seq.c === c)) continue;
+    const dd = hyp(c.x - f.x, c.y - f.y); if (dd > 2600 && !onScreen(c.x, c.y, 100)) cars.splice(i, 1);
+  }
+  for (let i = pickups.length - 1; i >= 0; i--) if (!pickups[i].mission && hyp(pickups[i].x - f.x, pickups[i].y - f.y) > 3000) pickups.splice(i, 1);
+}
+
+// ---------- update ----------
+function update(dt) {
+  gameTime += dt; lightT += dt;
+  const f = player.inCar || player;
+  activeCars = cars.filter(c => Math.abs(c.x - f.x) < 1900 && Math.abs(c.y - f.y) < 1500);
+  pedsAll = (player.inCar || player.hidden || player.dead) ? peds : peds.concat([player]);
+  manage(dt);
+  mouse.wx = cam.x + (mouse.x - VW / 2) / cam.zoom; mouse.wy = cam.y + (mouse.y - VH / 2) / cam.zoom;
+  updatePlayer(dt);
+  STORY.update(dt);
+  for (const c of activeCars) {
+    if (c.ai && !c.player) carAI(c, dt);
+    if (c.sleep) { if (hyp(c.vx, c.vy) > 1) c.sleep = false; else continue; }
+    carPhys(c, dt); carWorld(c); updateCarFx(c, dt);
+    if (c.parked && !c.player && !c.driver && hyp(c.vx, c.vy) < 2 && !c.burning) { c.vx = c.vy = 0; c.sleep = !c.wreck; }
+    if (!c.driver && !c.player && !c.ai) { c.brk = 0.5; c.thr = 0; }
+  }
+  carCar(); carPeds();
+  for (const p of peds) updatePed(p, dt);
+  // ped separation
+  for (let i = 0; i < peds.length; i++) {
+    const a = peds[i]; if (a.dead || a.state === 'dragged' || a.state === 'ragdoll') continue;
+    for (let j = i + 1; j < peds.length; j++) {
+      const b = peds[j]; if (b.dead || b.state === 'dragged' || b.state === 'ragdoll') continue;
+      const dx = a.x - b.x, dy = a.y - b.y; if (Math.abs(dx) > 12 || Math.abs(dy) > 12) continue;
+      const d = hyp(dx, dy); if (d < 11 && d > 0.01) { const p = (11 - d) / 2; a.x += dx / d * p; a.y += dy / d * p; b.x -= dx / d * p; b.y -= dy / d * p; }
+    }
+    if (!player.inCar && !player.hidden) { const dx = a.x - player.x, dy = a.y - player.y, d = hyp(dx, dy); if (d < 12 && d > 0.01) { a.x += dx / d * (12 - d); a.y += dy / d * (12 - d); } }
+  }
+  // pickups by car
+  if (player.inCar) for (let i = pickups.length - 1; i >= 0; i--) { const p = pickups[i]; if (hyp(p.x - player.inCar.x, p.y - player.inCar.y) < 34) { collect(p); pickups.splice(i, 1); } }
+  updateWanted(dt); updateHeli(dt); updateFx(dt);
+  // camera
+  let tx = f.x, ty = f.y, tz = 1.45;
+  if (player.inCar) { const c = player.inCar; tx += c.vx * 0.35; ty += c.vy * 0.35; tz = 1.1 - Math.min(0.38, Math.abs(c.speed) / 1300); }
+  else if (!player.dead) { tx += clamp(mouse.wx - player.x, -300, 300) * 0.18; ty += clamp(mouse.wy - player.y, -300, 300) * 0.18; }
+  if (player.seq && player.seq.type === 'hijack' && player.seq.phase !== 'approach') tz = 1.8;
+  if (STORY.cut && STORY.cut.focus) { tx = STORY.cut.focus.x; ty = STORY.cut.focus.y + 20; tz = 1.9; }
+  if (touchOn() && !player.inCar) tz *= 0.92;
+  const k = Math.min(1, dt * 4); cam.x = lerp(cam.x, tx, k); cam.y = lerp(cam.y, ty, k); if (keys.Equal || keys.NumpadAdd) zoomMul = Math.min(1.8, zoomMul + dt); if (keys.Minus || keys.NumpadSubtract) zoomMul = Math.max(0.45, zoomMul - dt);
+  cam.zoom = lerp(cam.zoom, tz * zoomMul * SET.zoom * Math.min(1, Math.max(0.72, Math.min(VW / 1400, VH / 800))), Math.min(1, dt * 2));
+  cam.shake = Math.max(0, cam.shake - dt * 30);
+  listener.x = cam.x; listener.y = cam.y;
+}
+// ---------- render ----------
+const tmpVis = [];
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#1c3c52'; ctx.fillRect(0, 0, VW, VH);
+  const z = cam.zoom, sx = (Math.random() - 0.5) * cam.shake, sy = (Math.random() - 0.5) * cam.shake;
+  const cx = cam.x + sx / z, cy = cam.y + sy / z;
+  ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (VW / 2 - cx * z), DPR * (VH / 2 - cy * z));
+  const hw = VW / 2 / z, hh = VH / 2 / z, vx0 = cx - hw, vy0 = cy - hh, vx1 = cx + hw, vy1 = cy + hh;
+  if (!touchOn() || !started) { mouse.wx = cam.x + (mouse.x - VW / 2) / z; mouse.wy = cam.y + (mouse.y - VH / 2) / z; }
+  drawGroundChunks(vx0, vy0, vx1, vy1);
+  drawDecals(vx0, vy0, vx1, vy1);
+  drawMarkersGround();
+  drawPickups();
+  const inView = (o, m) => o.x > vx0 - m && o.x < vx1 + m && o.y > vy0 - m && o.y < vy1 + m;
+  for (const p of peds) if (p.dead && inView(p, 30)) drawPed(p);
+  if (player.dead && !player.inCar) drawPed(player);
+  if (player.under && !player.hidden) drawPed(player);
+  for (const p of peds) if (!p.dead && p.state !== 'dragged' && inView(p, 30)) drawPed(p);
+  for (const c of activeCars) if (inView(c, 60)) drawCar(c);
+  for (const p of peds) if (p.state === 'dragged') drawPed(p);
+  if (!player.under && !player.hidden && !player.dead) drawPed(player);
+  // buildings
+  gridQ(BG, vx0 - 400, vy0 - 400, vx1 + 400, vy1 + 400, tmpVis);
+  drawShadows(tmpVis);
+  drawHeliShadow();
+  drawLamps(vx0, vy0, vx1, vy1, cx, cy);
+  drawTrees(vx0, vy0, vx1, vy1, cx, cy);
+  const vis = tmpVis.filter(b => b.x + b.w > vx0 - 250 && b.x < vx1 + 250 && b.y + b.h > vy0 - 250 && b.y < vy1 + 250);
+  drawBuildings(vis, cx, cy);
+  drawParts();
+  drawHeli(cx, cy);
+  drawMarkersOver(cx, cy);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (player.dead && started) { // desaturate the world while wasted (canvas blend; CSS filters are slow on iPad Safari)
+    ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${clamp(wastedT * 1.5, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over';
+  }
+  if (started) drawHUD();
+}
+
+// ---------- world reset / population ----------
+function spawnParked() { for (const s of parkSpots) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }
+function resetWorld() {
+  for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
+  cars.length = 0; spawnParked(); activeCars = [];
+  wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
+  Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: 0, wpn: 0, owned: [true, true, true, true], hurtFlash: 0, sinceHurt: 99 });
+  player.ammo = WEAP.map(w => ({ mag: w.mag, res: w.res }));
+  wheel.open = false; wastedT = 0; timeScale = 1; carLabel.t = 0;
+}
+function populate(x, y) {
+  const np = Math.round(50 * Q.ped), nc = Math.round(26 * Q.car);
+  for (let k = 0; k < 400 && peds.filter(p => !p.isCop).length < np; k++) spawnPed(x, y, true);
+  for (let k = 0; k < 200 && cars.filter(c => c.temp).length < nc; k++) spawnTraffic(x, y, null, false, true);
+}
+// living city behind the title screen
+const MENU_Y = YS[5] - 200;
+function menuTick(dt) {
+  gameTime += dt; lightT += dt;
+  cam.x += 36 * dt; if (cam.x > XS[NX - 2]) { cam.x = XS[1]; peds.length = 0; populate(cam.x, MENU_Y); }
+  cam.y = lerp(cam.y, MENU_Y, Math.min(1, dt)); cam.zoom = lerp(cam.zoom, 0.95, Math.min(1, dt));
+  player.x = cam.x; player.y = cam.y; player.hidden = true;
+  activeCars = cars.filter(c => Math.abs(c.x - cam.x) < 1600 && Math.abs(c.y - cam.y) < 1200); pedsAll = peds;
+  manage(dt);
+  for (const c of activeCars) { if (c.ai) carAI(c, dt); if (c.sleep) continue; carPhys(c, dt); carWorld(c); }
+  carCar();
+  for (const p of peds) updatePed(p, dt);
+  updateFx(dt);
+  listener.x = cam.x; listener.y = cam.y;
+}
+
+// ---------- loop ----------
+let last = performance.now(), renderedPaused = false;
+function frame(now) {
+  const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
+  perfTick(rdt);
+  if (!started) { menuTick(rdt); render(); renderedPaused = false; }
+  else if (!paused) {
+    timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
+    update(rdt * timeScale); render(); renderedPaused = false;
+  } else if (!renderedPaused) { render(); renderedPaused = true; }
+  audioUpdate(rdt);
+  mouse.clicked = false; for (const k in keysPressed) delete keysPressed[k];
+  requestAnimationFrame(frame);
+}
+addEventListener('keydown', e => { if (e.code === 'Tab' && started && !paused && !e.repeat && !STORY.cut) openWheel(true); });
+
+// ---------- init ----------
+genWorld();
+renderMinimap();
+spawnParked();
+cam.x = SPAWN.x - 300; cam.y = MENU_Y; cam.zoom = 0.95;
+populate(cam.x, cam.y);
+document.getElementById('load').textContent = `${buildings.length} buildings · ${trees.length} trees · ${cars.length} parked cars`;
+if (document.fonts && document.fonts.load) document.fonts.load('40px Anton').catch(() => {});
+requestAnimationFrame(frame);

@@ -1,0 +1,170 @@
+'use strict';
+// ================= MENUS: title screen, story chapters, settings, pause, retry =================
+const UI = { ctx: 'title', panel: null, confirm: false };
+const $ = id => document.getElementById(id);
+const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function navItems() {
+  if (UI.ctx === 'title') return [['story', 'Story'], ['free', 'Free roam'], ['settings', 'Settings'], ['help', 'How to play']];
+  const L = [['resume', 'Resume']];
+  if (STORY.M) L.push(['restart', 'Restart mission']);
+  L.push(['settings', 'Settings'], ['help', 'How to play'], ['quit', 'Quit to title']);
+  return L;
+}
+function renderNav() {
+  $('nav').innerHTML = navItems().map(([k, t]) => `<button data-k="${k}" class="${UI.panel === k ? 'sel' : ''}">${t}</button>`).join('');
+  $('ui').classList.toggle('pause', UI.ctx === 'pause');
+  $('logo').innerHTML = UI.ctx === 'pause' ? 'PAUSED' : 'PORT <span>VALOR</span>';
+  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : 'Downtown · Uptown · Suburbs';
+}
+function setPanel(k) {
+  UI.panel = k; UI.confirm = false; const P = $('panel');
+  if (!k) { P.classList.remove('on'); P.innerHTML = ''; renderNav(); return; }
+  P.innerHTML = k === 'story' ? storyPanel() : k === 'settings' ? settingsPanel() : helpPanel();
+  P.classList.add('on'); renderNav();
+}
+function storyPanel() {
+  const sv = STORY.load(), done = MISSIONS.filter((m, i) => sv.done[i]).length, n = STORY.next();
+  const cont = n >= 0 ? `<button class="big" data-k="play" data-i="${n}">${done ? 'Continue' : 'Start the story'}<small>Chapter ${n + 1}: ${escH(MISSIONS[n].title)} · ${MISSIONS[n].area}</small></button>`
+    : `<button class="big" data-k="play" data-i="-1">Roam as Cal<small>Story complete · $${sv.money.toLocaleString('en-US')} saved</small></button>`;
+  const rows = MISSIONS.map((m, i) => {
+    const st = sv.done[i] ? 'done' : i === n ? 'next' : 'locked';
+    const act = st === 'locked' ? '<span class="lockt">Locked</span>' : `<button data-k="play" data-i="${i}">${st === 'done' ? 'Replay' : 'Play'}</button>`;
+    return `<li class="${st}"><span class="n">${i + 1}</span><span class="t">${escH(m.title)}<small>${CAST[m.who].name[0] + CAST[m.who].name.slice(1).toLowerCase()} · ${m.area}${st === 'done' ? ' · complete' : ''}</small></span>${act}</li>`;
+  }).join('');
+  const danger = UI.confirm ? '<span>Erase all story progress and money?</span><button data-k="wipe">Erase and start over</button><button data-k="nowipe" style="border-color:#555;color:#ddd">Cancel</button>'
+    : (done ? '<button data-k="newstory">Start over</button>' : '');
+  return `<h2>Story</h2><p class="sub">Cal Reyes comes home to settle a score. ${done} of ${MISSIONS.length} chapters complete.</p>${cont}<ol class="ch">${rows}</ol><div class="danger">${danger}</div>`;
+}
+function seg(key, opts) { return `<div class="seg" data-set="${key}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(SET[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`; }
+function range(key, min, max, step) { return `<input type="range" id="s-${key}" data-range="${key}" min="${min}" max="${max}" step="${step}" value="${SET[key]}" aria-label="${key}">`; }
+function settingsPanel() {
+  const gNote = SET.gfx === 'auto' ? `Auto is using ${Q.name} quality${RS < 1 ? ` at ${Math.round(RS * 100)}% resolution` : ''}. It steps down by itself if the game slows.` : `${Q.name} quality is fixed. Pick Auto to let the game adjust itself.`;
+  return `<h2>Settings</h2><p class="sub">Saved on this device.</p>
+  <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
+  <p class="note" id="gNote">${gNote}</p>
+  <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}</div>
+  <div class="row"><span>Frame counter</span>${seg('fps', [[false, 'Off'], [true, 'On']])}</div>
+  <div class="row"><span>Master volume</span>${range('master', 0, 1, 0.05)}</div>
+  <div class="row"><span>Effects</span>${range('sfx', 0, 1, 0.05)}</div>
+  <div class="row"><span>Music and radio</span>${range('music', 0, 1, 0.05)}</div>
+  <div class="row"><span>City ambience</span>${range('amb', 0, 1, 0.05)}</div>
+  <div class="row"><span>Camera zoom</span>${range('zoom', 0.6, 1.6, 0.05)}</div>
+  <p class="note">No sound on an iPad? Check the side switch and the volume buttons.</p>`;
+}
+function helpPanel() {
+  return `<h2>How to play</h2><p class="sub">Steal cars, run jobs, stay ahead of the police.</p><div class="cols">
+  <div><h3>Touch</h3><dl>
+  <dt>Left thumb</dt><dd>Move. Push fully to sprint. In a car, point where you want to drive.</dd>
+  <dt>Right thumb</dt><dd>Aim. Push past the dashed ring to fire. Aim assist locks onto threats.</dd>
+  <dt>HIJACK</dt><dd>Appears near a car. Drags the driver out.</dd>
+  <dt>DRIFT · BRAKE</dt><dd>Handbrake and brake or reverse.</dd>
+  <dt>Weapon box</dt><dd>Tap it, then tap a weapon on the wheel.</dd>
+  <dt>II</dt><dd>Pause, next to the minimap.</dd></dl></div>
+  <div><h3>Keyboard and mouse</h3><dl>
+  <dt>W A S D</dt><dd>Walk or drive. Shift sprints, Space is the handbrake.</dd>
+  <dt>Mouse</dt><dd>Aim and shoot, drive-bys too.</dd>
+  <dt>F or E</dt><dd>Enter, hijack or get out.</dd>
+  <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
+  <dt>H · G · Q</dt><dd>Horn, police siren, radio station.</dd>
+  <dt>+ − · M · Esc</dt><dd>Zoom, mute, pause.</dd></dl></div></div>
+  <p class="note">Shooting people or police raises your wanted level, up to five stars. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story mission.</p>`;
+}
+function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); }
+function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
+
+// ---------- game flow ----------
+function startGame(mode, idx) {
+  initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
+  if (mode === 'free') {
+    STORY.end(); money = 250; moneyShown = money; player.owned = [true, true, true, true];
+    player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
+  } else { STORY.begin(idx === -1 ? undefined : idx); if (idx === -1) STORY.offer = -1; }
+  populate(player.x, player.y);
+}
+function openPause() {
+  if (!started || paused) return; paused = true; touchReset(); mouse.down = false; wheel.open = false;
+  audioPause(true); showUI('pause');
+}
+function closePause() { if (!paused) return; paused = false; audioPause(false); hideUI(); last = performance.now(); }
+function quitToTitle() {
+  if (gameMode === 'story' && !STORY.M) STORY.persist();
+  STORY.end(); resetWorld(); started = false; paused = false; gameMode = null; audioPause(false);
+  cam.x = SPAWN.x - 300; cam.y = SPAWN.y - 200; populate(cam.x, cam.y);
+  showUI('title');
+}
+function showRetry(idx, reason) {
+  paused = true; audioPause(true); touchReset();
+  $('pText').textContent = `${reason} Chapter ${idx + 1}: ${MISSIONS[idx].title}.`; $('prompt').classList.add('on'); $('prompt').dataset.i = idx;
+  $('pRetry').focus();
+}
+function closeRetry(retry) {
+  const idx = +$('prompt').dataset.i; $('prompt').classList.remove('on'); paused = false; audioPause(false); last = performance.now();
+  if (retry) STORY.retry(idx);
+}
+$('pRetry').addEventListener('click', () => { SND.ui(); closeRetry(true); });
+$('pLater').addEventListener('click', () => { SND.uiBack(); closeRetry(false); });
+
+$('ui').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; initAudio();
+  const segEl = b.closest('.seg');
+  if (segEl) {
+    const key = segEl.dataset.set; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
+    SET[key] = v; saveSettings(); SND.ui();
+    if (key === 'gfx') { if (v === 'auto') setQuality(IS_IOS || IS_TOUCH ? 'medium' : 'high'); else setQuality(v); }
+    setPanel(UI.panel); return;
+  }
+  const k = b.dataset.k;
+  switch (k) {
+    case 'story': case 'settings': case 'help': SND.ui(); setPanel(UI.panel === k && UI.ctx === 'title' ? null : k); break;
+    case 'free': SND.ui(); startGame('free'); break;
+    case 'play': SND.ui(); startGame('story', +b.dataset.i); break;
+    case 'newstory': SND.uiBack(); UI.confirm = true; $('panel').innerHTML = storyPanel(); break;
+    case 'nowipe': SND.ui(); setPanel('story'); break;
+    case 'wipe': SND.uiBack(); STORE.set('pv.story', {}); STORY.load(); setPanel('story'); break;
+    case 'resume': SND.ui(); closePause(); break;
+    case 'restart': { SND.ui(); const i = STORY.M.idx; STORY.cleanup(); STORY.M = null; closePause(); STORY.retry(i); break; }
+    case 'quit': SND.uiBack(); quitToTitle(); break;
+    case 'fs': {
+      const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+      const on = document.fullscreenElement || document.webkitFullscreenElement;
+      try { if (on) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else if (rq) { const p = rq.call(el); if (p && p.catch) p.catch(() => {}); } } catch (err) { /* refused */ }
+      break;
+    }
+  }
+});
+$('ui').addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.range; if (!k) return;
+  SET[k] = +e.target.value; saveSettings(); applyVolumes();
+});
+if (document.fullscreenEnabled || document.webkitFullscreenEnabled) $('fsBtn').hidden = false;
+
+addEventListener('keydown', e => {
+  if ($('prompt').classList.contains('on')) { if (e.code === 'Escape') closeRetry(false); else if (e.code === 'Enter') closeRetry(true); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (!started) { if (UI.panel) { SND.uiBack(); setPanel(null); } return; }
+    if (paused) { closePause(); return; }
+    if (wheel.open) { closeWheel(false); return; }
+    if (STORY.cut) { if (e.code === 'Escape') STORY.skip(); return; }
+    openPause();
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && started && !paused) openPause(); });
+
+// ---------- save data across artifact updates ----------
+(function bootSave() {
+  const H = window.claude && window.claude.hot;
+  const merge = d => {
+    try {
+      const cur = STORE.get('pv.story', {}), inc = d && d.story;
+      const cnt = s => (s && s.done ? s.done.filter(Boolean).length : 0);
+      if (inc && cnt(inc) > cnt(cur)) STORE.set('pv.story', inc);
+    } catch (e) { /* ignore */ }
+  };
+  try {
+    if (H && H.snapshot) H.snapshot(() => ({ story: STORE.get('pv.story', null) }));
+    if (H && H.ready) H.ready(merge); else merge((H && H.data) || {});
+  } catch (e) { /* hot reload unavailable */ }
+})();
+
+showUI('title');
