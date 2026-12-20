@@ -447,18 +447,35 @@ function menuTick(dt) {
 }
 
 // ---------- debounced save ----------
-// money changes are written 2.5 s after they settle, and flushed when the page is hidden or closed
+// money changes (and in free roam, guns and ammo) are written 2.5 s after they settle, and flushed when the page is hidden or closed
 const SAVE = { t: 0, last: null };
+function saveSig() {
+  if (gameMode !== 'free') return money;
+  let s = money + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].mag + ':' + player.ammo[i].res + ','; return s;
+}
 function saveTick(dt) {
   if (!started || player.dead) return;
-  if (SAVE.last === null) SAVE.last = money;
-  if (money !== SAVE.last) { SAVE.last = money; SAVE.t = 2.5; }
+  const sig = saveSig();
+  if (SAVE.last === null) SAVE.last = sig;
+  if (sig !== SAVE.last) { SAVE.last = sig; SAVE.t = 2.5; }
   if (SAVE.t > 0) { SAVE.t -= dt; if (SAVE.t <= 0) flushSave(); }
 }
 function flushSave() {
   SAVE.t = 0; if (!started) return;
   if (gameMode === 'story' && STORY.save) { STORY.save.money = money; STORY.store(); }
-  else if (gameMode === 'free') { const f = STORE.get('pv.free', {}) || {}; f.money = money; STORE.set('pv.free', f); }
+  else if (gameMode === 'free') { // pv.free = { money, owned, ammo }: the free-roam wallet and the guns bought with it
+    const f = STORE.get('pv.free', {}) || {}; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); STORE.set('pv.free', f);
+  }
+}
+// read a saved free-roam loadout; anything missing or malformed falls back to unarmed
+function loadFreeLoadout(fr) {
+  player.owned = WEAP.map((w, i) => !!(fr && Array.isArray(fr.owned) && fr.owned[i] === true));
+  player.ammo = WEAP.map((w, i) => {
+    const a = fr && Array.isArray(fr.ammo) && Array.isArray(fr.ammo[i]) ? fr.ammo[i] : null;
+    if (!player.owned[i]) return { mag: 0, res: 0 };
+    if (!a) return { mag: w.mag, res: w.mag };
+    return { mag: clamp(Math.floor(+a[0] || 0), 0, w.mag), res: clamp(Math.floor(+a[1] || 0), 0, w.res) };
+  });
 }
 
 // ---------- gun stores ----------

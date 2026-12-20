@@ -2,6 +2,28 @@
 
 Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.html`). Paths are relative to the project root. Measured numbers came from running the game in a desktop Chromium browser pane; none were measured on an iPad.
 
+> **This audit describes the baseline commit `c1c41fc`.** Sections 1–7 below are left as written, as the record of what the implementation started from. The game has since gone through phases 0–7 of the master implementation prompt (commits `ea12b3b` … `e73cdab` and a follow-up). The section right below summarises what changed; `DECISIONS.md` has every decision, measurement and deviation.
+
+## Status after phases 0–7 (2026-12-20)
+
+Still 11 JS files and no new dependencies, build step or external requests beyond the Google Font.
+
+| System | Status now | What changed (phase) | Key files |
+|---|---|---|---|
+| World / land generation | EXISTS, deterministic | Seeded suburb RNG and a world checksum logged on load (0). `forceBlock(bi, bj, kind)` pins the diner, laundromat, Dez's garage, the 3rd St lot, the plaza, six mega-tower blocks and four gun-store blocks (3, 4). Curved LA-style coast as pure functions (`shoreX`, `isWater`, `isSand`, `isLand`), beach, boardwalk, pier, harbor basin with finger piers, Ocean Blvd; west edge moved to `WX0 = -1000` (3). | `js/world.js`, `js/story.js` |
+| Buildings and props | EXISTS | Mega-towers H 800–1000 built from stacked `tower`/`glass` sections with a new `z0` wall base, spires, logo bands, helipads; denser mixed downtown; roof signs; palms, umbrellas, boats, bollards, counters (3, 4). | `js/world.js`, `js/core.js` |
+| Player controller | EXISTS | Fists (`cur = -1`) are the default; melee punch (1). Bail-out from moving cars with tumble and recover (2). | `js/main.js`, `js/combat.js`, `js/peds.js` |
+| Weapons and combat | EXISTS | No starting guns; `FISTS`, `meleeHit`, five-slot wheel (1). Guns bought at gun stores (4). | `js/combat.js`, `js/hud.js`, `js/main.js` |
+| Missions / story | EXISTS | Dialogue places now match the world (3). Chapters start from contacts in the world; the menu is progress-only with Begin (6); finished chapters replay from the full map at 25% (5). | `js/story.js`, `js/menu.js`, `js/hud.js` |
+| Money / economy | EXISTS | Gun stores with a cashier and a canvas purchase menu, Q5 prices (4). Separate free-roam wallet (4). | `js/main.js`, `js/hud.js`, `js/world.js` |
+| HUD / minimap | EXISTS | Area label (HARBOR, VALOR BEACH), GUNS blips, waypoint pin and route, gun store prompt (3–5). Minimap is now 600 × 597. | `js/hud.js`, `js/touch.js` |
+| Full map screen | EXISTS | Tap the minimap: pauses, centred on the player, waypoints, store and chapter tooltips, replay; a 2× map canvas built on open and dropped on close (5). | `js/hud.js`, `js/world.js` |
+| Save / load | EXISTS (still unversioned) | Debounced 2.5 s writes plus pagehide/visibility flush (0). `pv.free = { money, owned, ammo }` (4, follow-up). `pv.story` keys unchanged. Mission progress inside a chapter is still not saved. | `js/main.js`, `js/menu.js`, `js/story.js` |
+| Performance scaling | EXISTS | Context-loss recovery for the main canvas, chunks, minimap and full map (0, 7). Auto picks Low on iOS, touch and ≤ 4 GB devices; adaptive resolution never climbs above the starting scale (7). Parked cars at 72% of spaces: 238 cars (7). | `js/core.js`, `js/world.js`, `js/main.js` |
+| Build / tests / VCS | PARTIAL | Git history per phase; Playwright scripts were used for verification but are not part of the repo. Still no lint or automated tests. | — |
+
+Items from section 6 that are now fixed: 2 (determinism), 3 (story/free save gaps, except mid-chapter progress), 4 (melee), 5 (full map), 7 (a test confirmed no mission point or gang spawn offset lands in water or a building; `spawnGang` itself still does not validate), 8 (context-loss recovery; the iOS default is Low with a ≈13 MB chunk cache), 11 (version control). Still open: 1, 6, 9, 10. Everything iPad-specific remains unverified: see "Known limitations" in `DECISIONS.md`.
+
 ---
 
 ## 1 — What the game is

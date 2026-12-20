@@ -77,7 +77,7 @@ function helpPanel() {
   <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
   <dt>H · G · Q</dt><dd>Horn, police siren, radio station.</dd>
   <dt>+ − · M · Esc</dt><dd>Zoom, mute, pause.</dd></dl></div></div>
-  <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>`;
+  <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Free roam keeps its own cash and the guns you buy; story progress and money are saved separately. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>`;
 }
 function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); }
 function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
@@ -88,7 +88,7 @@ function startGame(mode, idx) {
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     const fr = STORE.get('pv.free', null); // D1: free roam has its own wallet; absent or old saves start at $250
-    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; player.owned = [false, false, false, false]; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.cur = -1;
+    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
   } else { STORY.begin(idx === -1 ? undefined : idx); if (idx === -1) STORY.offer = -1; }
   populate(player.x, player.y);

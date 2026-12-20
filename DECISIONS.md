@@ -42,6 +42,8 @@ carrying out the master implementation prompt. Newest entries are appended at th
   not to start Phase N+1 until the deploy returns 200; since the block is a local permission, not a
   failed deploy, work continues phase by phase with a local commit per phase, and all pending phases
   are deployed together once Dominic allows `./deploy.sh` (or runs it himself).
+  **Resolved 2026-12-20:** Dominic added `Bash(./deploy.sh)` to `.claude/settings.local.json` (kept
+  untracked); phases 0–7 were deployed together and https://port-valor.pages.dev returned 200.
 
 ## Phase 1 — Fists and no starting guns
 
@@ -146,7 +148,8 @@ carrying out the master implementation prompt. Newest entries are appended at th
   | High, before | 1.86/2.30 | 3.04/3.62 | 1.45/1.87 | 1.05/1.27 |
   | High, after | 1.68/2.02 | 2.67/3.03 | 1.25/1.48 | 1.17/1.42 |
 
-  Within 15% everywhere except the **coast on Low (+21%, +0.18 ms)**. Deviation, accepted: the coast
+  Within 15% everywhere except the **coast on Low (+21%, +0.18 ms)**. Deviation, accepted by Dominic
+  on 2026-12-20 after Phase 7 (by then the parked-car cut had brought the coast back to 0.82 ms): the coast
   used to be an empty strip of grass and water, and the extra cost is the new content there (parked
   cars, shops, palms); it is still the cheapest district. Beach lots fill only 28% of their spaces to
   keep it down, and Phase 7's parked-car cut applies there too. The uptown blocks also re-rolled their
@@ -182,9 +185,8 @@ carrying out the master implementation prompt. Newest entries are appended at th
 - **Wallets (D1)**: `pv.free = { money }` is written by the same 2.5 s debounce and the
   pagehide/visibilitychange flush. `startGame('free')` loads it when present and valid, else $250.
   `pv.story` keys are unchanged.
-- **Deviation / open question**: per 1.3 and 4.4 only free-roam *money* persists. Guns bought in free
-  roam are not saved, so every new free-roam session starts unarmed with the saved cash. If guns should
-  persist too, the natural extension is `pv.free.owned` / `pv.free.ammo`.
+- **Free-roam guns are saved too** (Dominic, 2026-12-20, after Phase 7; the brief had asked for money
+  only). See "Follow-up" below.
 
 ## Phase 5 — Full map, waypoints, replay
 
@@ -283,10 +285,23 @@ Everything was verified in desktop Chromium through Playwright only. Not verifie
   only while the map is open) are estimates from canvas sizes, not measured on an iPad.
 - **Mission state is not restored after a tab close**: money, owned guns and completed chapters are
   saved, but a chapter in progress restarts from its contact.
-- **Free-roam guns are not saved** across sessions (only `pv.free.money`, per the brief).
 - **Ocean Blvd has no AI traffic**: the car AI is grid-based, so the coastal road only carries the
   player and chasing police.
 - **Google Font**: if Anton fails to load the canvas text falls back to Impact / system condensed
   fonts; the look of the fallback on iPad is unverified.
-- **Deploys**: no phase was deployed from this session; `./deploy.sh` is blocked by the agent's
-  permission mode until `Bash(./deploy.sh)` is on the project's allow list, or it is run by hand.
+- **Wanted stars, position and car are not saved** in either mode; free roam always starts at SPAWN.
+
+## Follow-up after Phase 7 (2026-12-20)
+
+- **Free-roam loadout persists.** `pv.free` is now `{ money, owned: bool[4], ammo: [[mag, res] × 4] }`,
+  the same shape `pv.story` uses for its guns. It is written by the same 2.5 s debounce, which in free
+  roam now also fires on gun and ammo changes (so ammo spent without a money change is saved too), and
+  by the pagehide/visibilitychange flush. `startGame('free')` reads it through `loadFreeLoadout()`:
+  missing or malformed fields fall back to unarmed, an owned gun with no ammo entry gets one magazine,
+  and counts are clamped to the weapon's magazine and reserve sizes. Fists are still equipped at the
+  start of each session. Old saves holding only `{ money }` load as before (cash, no guns). `pv.story`
+  is unchanged.
+- **Coast cost on Low accepted** as is (see Phase 3).
+- How to play mentions that free roam keeps its own cash and guns.
+- AUDIT.md gained a "Status after phases 0–7" section at the top; its numbered sections still describe
+  the baseline (c1c41fc) they audited.
