@@ -30,6 +30,13 @@ const LOC = {
 };
 // pin the blocks that dialogue names, so the world matches the story (world.js reads these in genWorld)
 forceBlock(2, 11, 'garage'); forceBlock(6, 1, 'diner'); forceBlock(9, 0, 'laundromat'); forceBlock(2, 5, 'lot'); forceBlock(6, 5, 'plaza');
+// one-line briefs for the full map's tooltips
+const MDESC = {
+  welcome: 'Bring Dez a car. Any car.', gold: 'Steal a gold sports car uptown and shake the cops.',
+  collect: "Collect Marta's three envelopes before the Ridgebacks do.", house: 'Clear the Ridgebacks out of the laundromat on Ridge Ave.',
+  courier: 'Stop the courier van before it reaches the docks.', hot: 'Grab a package downtown with the cops watching it.',
+  evict: 'Take the ledger from the guarded lot on 3rd St.', valor: 'Meet Sarkis at the downtown plaza. It is a trap.',
+};
 const MISSIONS = [
   { id: 'welcome', title: 'Welcome Home', who: 'dez', at: LOC.garage, area: 'Suburbs', reward: 300,
     intro: [['nar', 'Six years ago Cal Reyes left Port Valor with a bus ticket and a grudge.'], ['nar', 'Now his cousin Dez has sent one message: "Come home. I need you."'],
@@ -228,7 +235,7 @@ const STORY = {
   fail(reason) {
     const M = this.M; if (!M) return; this.cleanup(); this.M = null; this.cut = null;
     this.banner = { text: 'MISSION FAILED', sub: reason, col: '#e04848', t: 3.2 }; SND.failed();
-    this.failInfo = { idx: M.idx, reason, t: player.dead ? 0.6 : 3.4 }; this.setOffer(M.idx);
+    this.failInfo = { idx: M.idx, reason, t: player.dead ? 0.6 : 3.4 }; this.setOffer(this.save.done[M.idx] ? this.next() : M.idx); // a failed replay gives the marker back to the next chapter
   },
   retry(idx) {
     const m = MISSIONS[idx]; clearWanted(); if (heli) heli.leave = true;
@@ -238,6 +245,18 @@ const STORY = {
     this.place(m.at.x - 90, m.at.y); this.setOffer(idx, true); this.startMission(idx, false);
   },
   onDeath() { if (this.M) this.fail('You died.'); },
+  // Q2: replay a completed chapter from the full map. Same path as retry: stand at the contact, intro, then the steps.
+  // pass() already pays 25% when save.done[idx] is set.
+  replay(idx) {
+    if (!this.on || this.M || this.cut || !this.save.done[idx]) return 'Not available right now';
+    if (wanted > 0) return 'Lose the cops first';
+    if (player.dead || player.seq) return 'Not now';
+    const m = MISSIONS[idx];
+    if (player.inCar) { player.inCar.player = false; player.inCar = null; }
+    Object.assign(player, { hidden: false, under: false, vx: 0, vy: 0, roll: 0 });
+    this.place(m.at.x - 40, m.at.y + 20); this.setOffer(idx, true); this.offerUpdate(); this.startMission(idx, true);
+    return null;
+  },
   cleanup() {
     const M = this.M; if (!M) return;
     for (const p of M.peds) { p.mission = false; p.target = false; if (!p.dead && p.gang) { p.gang = false; if (onScreen(p.x, p.y, 40)) { p.state = 'return'; startFlee(p, player.x, player.y, 8); } else p.gone = true; } }

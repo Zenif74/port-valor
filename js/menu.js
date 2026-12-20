@@ -85,7 +85,7 @@ function startGame(mode, idx) {
   populate(player.x, player.y);
 }
 function openPause() {
-  if (!started || paused) return; if (shop.open) closeShop(); paused = true; touchReset(); mouse.down = false; wheel.open = false;
+  if (!started || paused) return; if (shop.open) closeShop(); if (fmap.open) closeMap(); paused = true; touchReset(); mouse.down = false; wheel.open = false;
   audioPause(true); showUI('pause');
 }
 function closePause() { if (!paused) return; paused = false; audioPause(false); hideUI(); last = performance.now(); }
@@ -149,6 +149,7 @@ addEventListener('keydown', e => {
     if (paused) { closePause(); return; }
     if (wheel.open) { closeWheel(false); return; }
     if (shop.open) { closeShop(); return; }
+    if (fmap.open) { closeMap(); return; }
     if (STORY.cut) { if (e.code === 'Escape') STORY.skip(); return; }
     openPause();
   }

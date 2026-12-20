@@ -43,7 +43,9 @@ function touchStart(e) {
     const x = t.clientX, y = t.clientY; mouse.x = x; mouse.y = y;
     if (!started || paused) continue;
     if (STORY.cut) { STORY.tap(x, y); continue; }
+    if (fmap.open) { mapPointerDown(t.identifier, x, y); continue; }
     if (wheel.open || shop.open) { onHudClick(); continue; }
+    if (onMinimap(x, y)) { openMap(); continue; }
     const sp = shopPromptRect; if (sp && x > sp.x && x < sp.x + sp.w && y > sp.y && y < sp.y + sp.h) { const s = nearStore(); if (s) { openShop(s); continue; } }
     const pr = pauseRect(); if (x > pr.x - 8 && x < pr.x + pr.w + 8 && y > pr.y - 8 && y < pr.y + pr.h + 8) { openPause(); continue; }
     const r = hudWeapRect; if (!player.dead && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) { openWheel(false); continue; }
@@ -58,6 +60,7 @@ function touchMoveEv(e) {
   for (const t of e.changedTouches) {
     if (TC.move.id === t.identifier) moveStick(TC.move, t.clientX, t.clientY);
     else if (TC.aim.id === t.identifier) moveStick(TC.aim, t.clientX, t.clientY);
+    else if (fmap.open) mapPointerMove(t.identifier, t.clientX, t.clientY);
     else if (wheel.open) { mouse.x = t.clientX; mouse.y = t.clientY; }
   }
 }
@@ -67,6 +70,7 @@ function touchEnd(e) {
     if (TC.move.id === t.identifier) endStick(TC.move);
     if (TC.aim.id === t.identifier) endStick(TC.aim);
     const b = TC.held[t.identifier]; if (b) { if (b.hold) keys[b.hold] = false; delete TC.held[t.identifier]; }
+    if (fmap.open) mapPointerUp(t.identifier, t.clientX, t.clientY);
   }
 }
 cv.addEventListener('touchstart', touchStart, { passive: false });

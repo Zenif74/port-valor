@@ -185,3 +185,30 @@ carrying out the master implementation prompt. Newest entries are appended at th
 - **Deviation / open question**: per 1.3 and 4.4 only free-roam *money* persists. Guns bought in free
   roam are not saved, so every new free-roam session starts unarmed with the saved cash. If guns should
   persist too, the natural extension is `pv.free.owned` / `pv.free.ammo`.
+
+## Phase 5 — Full map, waypoints, replay
+
+- **Opening**: tap or click the minimap circle. While open the world does not update (render only,
+  same as the store menu), world touch controls are off (every touch goes to the map), and Esc or the
+  pause menu closes it.
+- **Rendering**: the minimap renderer became `renderMapTo(scale)`; `MM` is still the 0.075 prerender.
+  The full map draws a 2× copy (`FMS = 0.15`, about 1200×1190 px, ~5.7 MB) built when the map opens
+  and dropped when it closes, so it costs no memory during play. It is also dropped on context loss and
+  rebuilt if its canvas reports `_lost`. Opens at 2.2× the fit-to-screen scale, centred on the player
+  (clamped to the world edge). Drag to pan; +/− buttons or the mouse wheel to zoom.
+- **Markers**: gun stores always (red GUNS blips, tooltip "Gun Store" + district, with a ROUTE button
+  that sets a waypoint on the door); story contacts grouped by place (Dez's garage, Marta's diner),
+  yellow for the available chapter, pulsing while it is in progress, grey when completed, and locked
+  chapters hidden. Tapping a group lists its chapters as "Chapter N · Title" with a one-line brief
+  (`MDESC` in story.js). District labels and the live mission objectives are drawn too.
+- **Waypoint (D6)**: memory only (`WAYPOINT`). Tap the map to set, tap it again or CLEAR WAYPOINT to
+  remove; cleared on arrival (60 units). Shown on the full map and the minimap (purple pin, clamped to
+  the rim). When no story objective is routing, the minimap draws the grid route to it and the
+  screen-edge arrow points at it (a pin when on screen). A story route takes priority.
+- **Replay (Q2)**: completed chapters have a REPLAY button in the tooltip. `STORY.replay(idx)` uses the
+  retry path: it puts the player at the contact (leaving any car), sets the offer and starts the
+  chapter with its intro. Refused with a message while another chapter runs or with a wanted level.
+  Reward verified: `STORY.pass` paid exactly 25% ($200 of Gold Rush's $800), and the marker returns to
+  the next unplayed chapter afterwards. **Change**: a *failed* replay now hands the marker back to the
+  next unplayed chapter instead of leaving it on the replayed one (retry from the prompt still works).
+- No menu button replays chapters (that menu work is Phase 6).

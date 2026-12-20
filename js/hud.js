@@ -72,6 +72,11 @@ function drawMinimap() {
   ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -(f.x - WX0) * MMS, -f.y * MMS); ctx.restore();
   const M = (x, y) => [cx + (x - f.x) * MMS * zoom, cy + (y - f.y) * MMS * zoom];
   for (const s of GUNSTORES) { const p = M(s.x, s.y); if (hyp(p[0] - cx, p[1] - cy) < R - 8) gunBlip(ctx, p[0], p[1], 1); }
+  if (WAYPOINT) {
+    if (!storyRoute()) drawRoute(M, f, WAYPOINT, '#c77dff');
+    let q = M(WAYPOINT.x, WAYPOINT.y); const dx = q[0] - cx, dy = q[1] - cy, d = hyp(dx, dy); if (d > R - 8) q = [cx + dx / d * (R - 8), cy + dy / d * (R - 8)];
+    wpPin(ctx, q[0], q[1], 0.8);
+  }
   // search zone
   if (wanted > 0 && seenT > 1.5) {
     const p = M(lastKnown.x, lastKnown.y), bl = Math.floor(gameTime * 3) % 2;
@@ -176,13 +181,15 @@ function onHudClick() {
   if (!started || paused) return true;
   if (STORY.cut) { STORY.tap(mouse.x, mouse.y); return true; }
   if (wheel.open) { closeWheel(true); return true; }
+  if (fmap.open) { mapPointerDown('mouse', mouse.x, mouse.y); return true; }
   if (shop.open) { shopClick(mouse.x, mouse.y); return true; }
+  if (onMinimap(mouse.x, mouse.y)) { openMap(); return true; }
   const sp = shopPromptRect; if (sp && mouse.x > sp.x && mouse.x < sp.x + sp.w && mouse.y > sp.y && mouse.y < sp.y + sp.h) { const s = nearStore(); if (s) openShop(s); return true; }
   const pr = pauseRect(); if (mouse.x > pr.x && mouse.x < pr.x + pr.w && mouse.y > pr.y && mouse.y < pr.y + pr.h) { openPause(); return true; }
   const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
   return false;
 }
-function onWheelScroll(d) { if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 5; i++) { k = ((k + 1 + d + 5) % 5) - 1; if (ownsW(k)) break; } selectWeapon(k); }
+function onWheelScroll(d) { if (fmap.open) { fmap.k *= d < 0 ? 1.15 : 1 / 1.15; clampMapView(); return; } if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 5; i++) { k = ((k + 1 + d + 5) % 5) - 1; if (ownsW(k)) break; } selectWeapon(k); }
 
 // ---------- gun store menu ----------
 let shopPromptRect = null;
@@ -235,6 +242,168 @@ function shopClick(mx, my) {
   const b = shop.btns.find(q => mx > q.x && mx < q.x + q.w && my > q.y && my < q.y + q.h); if (!b) return;
   if (b.act === 'close') closeShop(); else if (b.act === 'gun') buyGun(b.k); else if (b.act === 'ammo') buyAmmo(b.k);
 }
+
+// ---------- full map, waypoint ----------
+// D6: the waypoint lives in memory only. The full map pauses the world; it draws a 2x copy of the minimap
+// prerender, built on open and dropped on close (and on context loss), so nothing large stays resident.
+let WAYPOINT = null;
+const fmap = { open: false, cv: null, k: 1, vx: 0, vy: 0, tip: null, btns: [], drag: null, t: 0 };
+const FMS = MMS * 2;
+function onMinimap(x, y) { const R = mmR(); return started && !player.dead && hyp(x - 22 - R, y - 22 - R) < R + 4; }
+function storyRoute() { return STORY.on && !STORY.cut && STORY.targets().some(t => t.route); }
+function mapRect() { const m = 18; return { x: m, y: m, w: VW - m * 2, h: VH - m * 2 }; }
+function mapFitK() { const r = mapRect(); return Math.min(r.w / (WW - WX0), r.h / WH); }
+function openMap() {
+  if (fmap.open || !started || player.dead || STORY.cut) return;
+  fmap.open = true; fmap.tip = null; fmap.drag = null; fmap.t = 0; touchReset(); mouse.down = false; wheel.open = false;
+  const f = player.inCar || player; fmap.k = mapFitK() * 2.2; fmap.vx = f.x; fmap.vy = f.y; clampMapView(); SND.ui();
+}
+function closeMap() { if (!fmap.open) return; fmap.open = false; fmap.cv = null; fmap.tip = null; last = performance.now(); SND.uiBack(); }
+function clampMapView() {
+  const r = mapRect(), k = fmap.k = clamp(fmap.k, mapFitK(), mapFitK() * 6), hw = r.w / 2 / k, hh = r.h / 2 / k;
+  fmap.vx = WW - WX0 < hw * 2 ? (WX0 + WW) / 2 : clamp(fmap.vx, WX0 + hw, WW - hw);
+  fmap.vy = WH < hh * 2 ? WH / 2 : clamp(fmap.vy, hh, WH - hh);
+}
+function mapToScreen(x, y) { const r = mapRect(); return [r.x + r.w / 2 + (x - fmap.vx) * fmap.k, r.y + r.h / 2 + (y - fmap.vy) * fmap.k]; }
+function screenToMap(x, y) { const r = mapRect(); return [fmap.vx + (x - r.x - r.w / 2) / fmap.k, fmap.vy + (y - r.y - r.h / 2) / fmap.k]; }
+function wpPin(g, x, y, s) {
+  const pulse = 1 + Math.sin(performance.now() / 180) * 0.12;
+  g.fillStyle = 'rgba(199,125,255,.25)'; circ(g, x, y, 12 * s * pulse); g.fill();
+  g.fillStyle = '#c77dff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6 * s, y - 11 * s); g.arc(x, y - 14 * s, 7 * s, PI * 0.8, PI * 0.2); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; circ(g, x, y - 14 * s, 2.6 * s); g.fill();
+}
+// route along the road grid (same shape the story route uses)
+function drawRoute(M, f, r, col) {
+  const i0 = nearIdx(XS, f.x), j0 = nearIdx(YS, f.y), i1 = nearIdx(XS, r.x), j1 = nearIdx(YS, r.y);
+  const pts = Math.abs(XS[i0] - f.x) < Math.abs(YS[j0] - f.y)
+    ? [[f.x, f.y], [XS[i0], f.y], [XS[i0], YS[j1]], [XS[i1], YS[j1]], [r.x, r.y]]
+    : [[f.x, f.y], [f.x, YS[j0]], [XS[i1], YS[j0]], [XS[i1], YS[j1]], [r.x, r.y]];
+  const path = () => { ctx.beginPath(); pts.forEach((p, k) => { const q = M(p[0], p[1]); if (k) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.stroke(); };
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 6; path(); ctx.strokeStyle = col; ctx.lineWidth = 3; path();
+}
+function edgeArrow(wx, wy, col) {
+  const f = player.inCar || player, sx = VW / 2 + (wx - cam.x) * cam.zoom, sy = VH / 2 + (wy - cam.y) * cam.zoom, pad = 60;
+  if (sx > pad && sx < VW - pad && sy > pad && sy < VH - pad) { wpPin(ctx, sx, sy, 1.3); return; }
+  const a = Math.atan2(sy - VH / 2, sx - VW / 2), rx = VW / 2 - pad, ry = VH / 2 - pad;
+  const k = Math.min(Math.abs(rx / (Math.cos(a) || 1e-6)), Math.abs(ry / (Math.sin(a) || 1e-6))), x = VW / 2 + Math.cos(a) * k, y = VH / 2 + Math.sin(a) * k;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = col; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-8, -12); ctx.lineTo(-3, 0); ctx.lineTo(-8, 12); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  ctx.font = `13px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+  const t = Math.round(hyp(wx - f.x, wy - f.y) / 13) + ' m'; ctx.strokeText(t, x - Math.cos(a) * 26, y - Math.sin(a) * 26 + 4); ctx.fillText(t, x - Math.cos(a) * 26, y - Math.sin(a) * 26 + 4);
+}
+// story markers grouped by contact: completed (grey, replayable), available / active (yellow), locked (hidden)
+function mapMissionGroups() {
+  if (gameMode !== 'story' || !STORY.save) return [];
+  const G = [];
+  MISSIONS.forEach((m, i) => {
+    const done = !!STORY.save.done[i], cur = STORY.offer === i || (STORY.M && STORY.M.idx === i);
+    if (!done && !cur) return;
+    let g = G.find(q => q.x === m.at.x && q.y === m.at.y); if (!g) { g = { x: m.at.x, y: m.at.y, who: m.who, list: [] }; G.push(g); }
+    g.list.push({ i, done, cur, active: !!(STORY.M && STORY.M.idx === i) });
+  });
+  return G;
+}
+function drawFullMap() {
+  fmap.t += hudDt;
+  if (!fmap.cv || fmap.cv._lost) fmap.cv = renderMapTo(FMS);
+  const r = mapRect(), k = fmap.k, btns = [];
+  ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(0, 0, VW, VH);
+  ctx.save(); rr(ctx, r.x, r.y, r.w, r.h, 12); ctx.clip();
+  ctx.fillStyle = '#2f5f7e'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  const o = mapToScreen(WX0, 0), sc = k / FMS; ctx.drawImage(fmap.cv, o[0], o[1], fmap.cv.width * sc, fmap.cv.height * sc);
+  // district labels
+  ctx.textAlign = 'center'; ctx.font = `${Math.round(clamp(k * 260, 14, 30))}px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,.45)';
+  for (const [t, x, y] of [['UPTOWN', 3800, 1200], ['DOWNTOWN', 3800, 3900], ['SUBURBS', 3800, 6500], ['VALOR BEACH', -480, 2400], ['HARBOR', -250, 6550]]) { const p = mapToScreen(x, y); ctx.fillText(t, p[0], p[1]); }
+  // gun stores
+  for (const s of GUNSTORES) { const p = mapToScreen(s.x, s.y); gunBlip(ctx, p[0], p[1], 1.5); }
+  // story markers
+  const pulse = 1 + Math.sin(fmap.t * 6) * 0.15;
+  for (const g of mapMissionGroups()) {
+    const p = mapToScreen(g.x, g.y), cur = g.list.some(q => q.cur), act = g.list.some(q => q.active);
+    const rad = 11 * (act ? pulse : 1);
+    if (cur) { ctx.fillStyle = 'rgba(242,193,78,.28)'; circ(ctx, p[0], p[1], rad + 7 * (cur ? pulse : 1)); ctx.fill(); }
+    ctx.fillStyle = cur ? '#f2c14e' : '#8a8a8a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; circ(ctx, p[0], p[1], rad); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#111'; ctx.font = `13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(CAST[g.who].letter, p[0], p[1] + 1); ctx.textBaseline = 'alphabetic';
+  }
+  // live objective (story) and waypoint
+  if (STORY.on && STORY.M) for (const t of STORY.targets()) { const p = mapToScreen(t.x, t.y); ctx.fillStyle = t.col; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; circ(ctx, p[0], p[1], 6); ctx.fill(); ctx.stroke(); }
+  if (WAYPOINT) { const p = mapToScreen(WAYPOINT.x, WAYPOINT.y); wpPin(ctx, p[0], p[1], 1.4); }
+  // player
+  { const f = player.inCar || player, p = mapToScreen(f.x, f.y), a = player.inCar ? player.inCar.a : player.a;
+    ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(a); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; rr(ctx, r.x, r.y, r.w, r.h, 12); ctx.stroke();
+  // buttons: close, zoom, clear waypoint
+  const T = touchOn(), bs = T ? 52 : 42, bx = r.x + r.w - bs - 12;
+  const btn = (x, y, w, h, label, act) => { ctx.fillStyle = 'rgba(10,10,12,.85)'; rr(ctx, x, y, w, h, 9); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = label.length > 2 ? 'bold 13px Arial' : `bold ${Math.round(bs * 0.5)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, x + w / 2, y + h / 2 + 1); ctx.textBaseline = 'alphabetic'; btns.push({ x, y, w, h, act }); };
+  btn(bx, r.y + 12, bs, bs, '✕', 'close');
+  btn(bx, r.y + 24 + bs, bs, bs, '+', 'zin'); btn(bx, r.y + 30 + bs * 2, bs, bs, '−', 'zout');
+  if (WAYPOINT) btn(bx - 150 + bs, r.y + 36 + bs * 3, 150, 40, 'CLEAR WAYPOINT', 'clearwp');
+  // title + legend
+  outlined('MAP', r.x + 18, r.y + 40, 30, '#fff', 'left');
+  ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#ddd';
+  ctx.fillText(T ? 'Tap to set a waypoint · drag to pan · tap a marker for details' : 'Click to set a waypoint · drag to pan · scroll to zoom · Esc to close', r.x + 18, r.y + 62);
+  // tooltip
+  if (fmap.tip) drawMapTip(fmap.tip, btns);
+  fmap.btns = btns;
+}
+function drawMapTip(tip, btns) {
+  const p = mapToScreen(tip.x, tip.y), T = touchOn(), rows = tip.rows, w = 360, rowH = T ? 54 : 46, h = 46 + rows.length * rowH + (tip.msg ? 18 : 0);
+  let x = clamp(p[0] - w / 2, 24, VW - w - 24), y = p[1] + 22; if (y + h > VH - 24) y = p[1] - 22 - h;
+  ctx.fillStyle = 'rgba(14,14,16,.95)'; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.strokeStyle = tip.col; ctx.lineWidth = 2; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.fillStyle = tip.col; ctx.font = `20px ${FONT}`; ctx.fillText(tip.title, x + 14, y + 30);
+  rows.forEach((q, n) => {
+    const ry = y + 42 + n * rowH;
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.fillText(q.a, x + 14, ry + 16);
+    ctx.fillStyle = '#aaa'; ctx.font = '12px Arial'; const maxW = w - (q.act ? 116 : 28); let sub = q.b; while (sub.length > 4 && ctx.measureText(sub).width > maxW) sub = sub.slice(0, -2).trimEnd() + '…'; ctx.fillText(sub, x + 14, ry + 33);
+    if (q.act) { const bw = 82, bh = rowH - 14, bx = x + w - bw - 12, by = ry + 2; ctx.fillStyle = q.dim ? '#555' : '#c8372d'; rr(ctx, bx, by, bw, bh, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Arial'; ctx.textAlign = 'center'; ctx.fillText(q.label, bx + bw / 2, by + bh / 2 + 5); ctx.textAlign = 'left'; btns.push({ x: bx, y: by, w: bw, h: bh, act: q.act, i: q.i }); }
+  });
+  if (tip.msg) { ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 12px Arial'; ctx.fillText(tip.msg, x + 14, y + h - 8); }
+}
+function mapHit(x, y) {
+  const near = (wx, wy, rad) => { const p = mapToScreen(wx, wy); return hyp(p[0] - x, p[1] - y) < rad; };
+  for (const g of mapMissionGroups()) if (near(g.x, g.y, 24)) {
+    const name = CAST[g.who].name[0] + CAST[g.who].name.slice(1).toLowerCase();
+    return { x: g.x, y: g.y, col: '#f2c14e', title: name, rows: g.list.map(q => {
+      const m = MISSIONS[q.i];
+      if (q.active) return { a: `Chapter ${q.i + 1} · ${m.title}`, b: 'In progress' };
+      if (q.cur) return { a: `Chapter ${q.i + 1} · ${m.title}`, b: MDESC[m.id] + ' Walk into the yellow marker to begin.' };
+      return { a: `Chapter ${q.i + 1} · ${m.title}`, b: `Done · replay pays 25% ($${Math.round(m.reward * 0.25).toLocaleString('en-US')})`, act: 'replay', label: 'REPLAY', i: q.i };
+    }) };
+  }
+  for (const s of GUNSTORES) if (near(s.x, s.y, 22)) return { x: s.x, y: s.y, col: '#d8402f', title: 'Gun Store', rows: [{ a: s.area, b: 'Guns and ammo. Walk up to the door.', act: 'route', label: 'ROUTE', i: GUNSTORES.indexOf(s) }] };
+  return null;
+}
+function mapTap(x, y) {
+  const b = fmap.btns.find(q => x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h);
+  if (b) {
+    if (b.act === 'close') closeMap();
+    else if (b.act === 'zin' || b.act === 'zout') { fmap.k *= b.act === 'zin' ? 1.4 : 1 / 1.4; clampMapView(); SND.click(); }
+    else if (b.act === 'clearwp') { WAYPOINT = null; SND.uiBack(); }
+    else if (b.act === 'route') { const s = GUNSTORES[b.i]; WAYPOINT = { x: s.x, y: s.y }; fmap.tip = null; SND.ui(); }
+    else if (b.act === 'replay') { const err = STORY.replay(b.i); if (err) { fmap.tip.msg = err; SND.click(); } else { fmap.tip = null; closeMap(); } }
+    return;
+  }
+  const r = mapRect(); if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) { closeMap(); return; }
+  const hit = mapHit(x, y); if (hit) { fmap.tip = hit; SND.ui(); return; }
+  if (fmap.tip) { fmap.tip = null; return; }
+  const w = screenToMap(x, y);
+  if (WAYPOINT) { const p = mapToScreen(WAYPOINT.x, WAYPOINT.y); if (hyp(p[0] - x, p[1] - y) < 18) { WAYPOINT = null; SND.uiBack(); return; } }
+  WAYPOINT = { x: clamp(w[0], WX0, WW), y: clamp(w[1], 0, WH) }; SND.ui();
+}
+// pointer handling shared by touch and mouse: a short press without movement is a tap, otherwise a pan
+function mapPointerDown(id, x, y) { if (!fmap.drag) fmap.drag = { id, x0: x, y0: y, x, y, moved: false }; }
+function mapPointerMove(id, x, y) {
+  const d = fmap.drag; if (!d || d.id !== id) return;
+  if (!d.moved && hyp(x - d.x0, y - d.y0) > 8) d.moved = true;
+  if (d.moved) { fmap.vx -= (x - d.x) / fmap.k; fmap.vy -= (y - d.y) / fmap.k; clampMapView(); }
+  d.x = x; d.y = y;
+}
+function mapPointerUp(id, x, y) { const d = fmap.drag; if (!d || d.id !== id) return; fmap.drag = null; if (!d.moved) mapTap(x, y); }
+cv.addEventListener('mousemove', e => { if (fmap.open) mapPointerMove('mouse', e.clientX, e.clientY); });
+addEventListener('mouseup', e => { if (fmap.open && e.button === 0) mapPointerUp('mouse', e.clientX, e.clientY); });
 
 // ---------- misc HUD ----------
 function drawPauseBtn() {
@@ -290,10 +459,12 @@ function drawHUD() {
   if (player.hurtFlash > 0) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VH * 0.8); g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, `rgba(160,0,0,${player.hurtFlash * 0.7})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
   if (player.hp < 30 && !player.dead) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VH * 0.85); g.addColorStop(0, 'rgba(120,0,0,0)'); g.addColorStop(1, `rgba(120,0,0,${0.25 + Math.sin(gameTime * 6) * 0.1})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
   drawObjectiveArrow();
+  if (WAYPOINT && !storyRoute()) edgeArrow(WAYPOINT.x, WAYPOINT.y, '#c77dff');
   drawStoryHUD();
   if (T) drawTouch();
   if (wheel.open) drawWheel();
   if (shop.open) { drawShop(); return; }
+  if (fmap.open) { drawFullMap(); return; }
   // aim: crosshair for mouse, laser sight and lock ring for touch
   if (!player.dead && started) {
     if (T) {

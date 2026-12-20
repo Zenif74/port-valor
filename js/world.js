@@ -968,8 +968,10 @@ function pedCanCross(acrossVertical) { const t = lightT % CYC; return acrossVert
 
 // ---------- minimap prerender ----------
 const MMS = 0.075; let MM = null;
-function renderMinimap() {
-  MM = watchCanvas(mkCanvas(Math.ceil((WW - WX0) * MMS), Math.ceil(WH * MMS))); const g = MM.getContext('2d'); g.scale(MMS, MMS); g.translate(-WX0, 0);
+function renderMinimap() { MM = renderMapTo(MMS); }
+// the map at world scale s (MMS for the minimap; the full map builds a 2x copy on open and drops it on close)
+function renderMapTo(s) {
+  const c = watchCanvas(mkCanvas(Math.ceil((WW - WX0) * s), Math.ceil(WH * s))), g = c.getContext('2d'); g.scale(s, s); g.translate(-WX0, 0);
   g.fillStyle = '#2f5f7e'; g.fillRect(WX0, 0, WW - WX0, WH);
   g.fillStyle = '#c9b98e'; westPoly(g, shoreX, 0, WH, WW); g.fill();
   g.fillStyle = '#4f6347'; westPoly(g, y => shoreX(y) + beachW(y), 0, WH, WW); g.fill();
@@ -992,5 +994,6 @@ function renderMinimap() {
   g.fillStyle = '#a7aab0';
   for (const x of XS) g.fillRect(x - HR, YS[0] - HR, RW, YS[NY - 1] - YS[0] + RW);
   for (const y of YS) g.fillRect(XS[0] - HR, y - HR, XS[NX - 1] - XS[0] + RW, RW);
+  return c;
 }
-onGfxCache(() => { chunkCache.clear(); renderMinimap(); });
+onGfxCache(() => { chunkCache.clear(); renderMinimap(); if (typeof fmap !== 'undefined' && fmap.cv) fmap.cv = null; });

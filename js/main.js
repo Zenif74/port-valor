@@ -326,6 +326,7 @@ function manage(dt) {
 // ---------- update ----------
 function update(dt) {
   faceCashiers();
+  if (WAYPOINT) { const f = player.inCar || player; if (hyp(f.x - WAYPOINT.x, f.y - WAYPOINT.y) < 60) { WAYPOINT = null; SND.ui(); notify('Waypoint reached'); } }
   gameTime += dt; lightT += dt;
   const f = player.inCar || player;
   activeCars = cars.filter(c => Math.abs(c.x - f.x) < 1900 && Math.abs(c.y - f.y) < 1500);
@@ -414,7 +415,7 @@ function render() {
 // ---------- world reset / population ----------
 function spawnParked() { for (const s of parkSpots) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }
 function resetWorld() {
-  shop.open = false; shop.store = null;
+  shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
@@ -507,7 +508,7 @@ function frame(now) {
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
   perfTick(rdt);
   if (!started) { menuTick(rdt); render(); renderedPaused = false; }
-  else if (!paused && shop.open) { faceCashiers(); render(); renderedPaused = false; } // the store menu pauses the world
+  else if (!paused && (shop.open || fmap.open)) { faceCashiers(); render(); renderedPaused = false; } // the store menu and the full map pause the world
   else if (!paused) {
     timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
     update(rdt * timeScale); render(); renderedPaused = false;
