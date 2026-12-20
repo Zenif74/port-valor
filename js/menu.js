@@ -78,7 +78,7 @@ function startGame(mode, idx) {
   initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
-    STORY.end(); money = 250; moneyShown = money; player.owned = [true, true, true, true];
+    STORY.end(); money = 250; moneyShown = money; player.owned = [false, false, false, false]; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.cur = -1;
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
   } else { STORY.begin(idx === -1 ? undefined : idx); if (idx === -1) STORY.offer = -1; }
   populate(player.x, player.y);

@@ -149,6 +149,7 @@ const BANK = {
   // impacts
   punch1: [0.3, X => { tn(X, 0, 0.16, { f: 110, f2: 45, g: 1 }); nz(X, 0, 0.08, { type: 'lowpass', f: 700, g: 0.8 }); nz(X, 0, 0.03, { type: 'bandpass', f: 1600, q: 1.2, g: 0.7 }); }],
   punch2: [0.3, X => { tn(X, 0, 0.17, { f: 95, f2: 40, g: 1 }); nz(X, 0, 0.09, { type: 'lowpass', f: 600, g: 0.8 }); nz(X, 0, 0.035, { type: 'bandpass', f: 1250, q: 1.2, g: 0.8 }); }],
+  whoosh: [0.22, X => { nz(X, 0, 0.17, { type: 'bandpass', f: 700, f2: 1900, q: 1.6, g: 0.55, a: 0.05 }); }],
   thud: [0.45, X => { tn(X, 0, 0.25, { f: 85, f2: 33, g: 1 }); nz(X, 0, 0.16, { type: 'lowpass', f: 480, g: 0.8, src: 'p' }); }],
   hitwall: [0.18, X => { nz(X, 0, 0.04, { type: 'highpass', f: 2500, g: 0.8 }); nz(X, 0, 0.07, { type: 'bandpass', f: 1000, q: 1, g: 0.45 }); }],
   hitmetal: [0.4, X => { tn(X, 0, 0.22, { type: 'triangle', f: 1800, g: 0.4 }); tn(X, 0, 0.16, { type: 'triangle', f: 2650, g: 0.25 }); nz(X, 0, 0.02, { type: 'highpass', f: 4000, g: 0.6 }); }],
@@ -251,6 +252,7 @@ const SND = {
   },
   whiz(x, y) { sfx('whiz', x, y, { g: 0.55, verb: 0, vary: 0.25 }); },
   punch(x, y) { sfx(Math.random() < 0.5 ? 'punch1' : 'punch2', x, y, { g: 1, verb: 0.15 }); },
+  whoosh(x, y) { sfx('whoosh', x, y, { g: 0.5, verb: 0.05, vary: 0.15 }); },
   door(x, y) { sfx('door', x, y, { g: 0.85, verb: 0.1 }); },
   slam(x, y) { sfx('slam', x, y, { g: 0.95, verb: 0.18 }); },
   crash(v, x, y) { const h = v > 300; sfx(h ? 'crash2' : 'crash1', x, y, { g: clamp(v / 450, 0.3, 1.1), verb: 0.25 }); if (h && Math.random() < 0.5) sfx('glass', x, y, { g: 0.45, delay: 0.03 }); },
@@ -260,7 +262,7 @@ const SND = {
   pkg() { sfx('pkg', undefined, undefined, Object.assign(UIO(), { g: 0.6 })); },
   click() { sfx('dry', undefined, undefined, { g: 0.6, verb: 0 }); },
   reload(k) {
-    if (k === undefined) k = player.cur; const r = WEAP[k].reload;
+    if (k === undefined) k = player.cur; if (k < 0) return; const r = WEAP[k].reload;
     if (k === 3) { for (let i = 0; i < 3; i++) sfx('magin', undefined, undefined, { g: 0.5, delay: 0.2 + i * r * 0.22, verb: 0.05, rate: 0.8 }); sfx('pump', undefined, undefined, { g: 0.7, delay: r * 0.82, verb: 0.05 }); return; }
     sfx('magout', undefined, undefined, { g: 0.6, verb: 0.05 }); sfx('magin', undefined, undefined, { g: 0.7, delay: r * 0.55, verb: 0.05 }); sfx('rack', undefined, undefined, { g: 0.6, delay: r * 0.82, verb: 0.05 });
   },

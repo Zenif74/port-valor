@@ -1,7 +1,7 @@
 'use strict';
 // ================= HUD: minimap, weapon panel + wheel, money, wanted stars =================
 const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", sans-serif';
-const wheel = { open: false, byTab: false, hover: -1 };
+const wheel = { open: false, byTab: false, hover: null };
 let hudWeapRect = { x: 0, y: 0, w: 0, h: 0 };
 let notices = [], areaLabel = { text: '', sub: '', t: 0 }, carLabel = { text: '', t: 0 };
 function notify(t) { notices.push({ t, life: 3 }); if (notices.length > 3) notices.shift(); }
@@ -10,7 +10,12 @@ function notify(t) { notices.push({ t, life: 3 }); if (notices.length > 3) notic
 function weaponIcon(g, i, x, y, s, col) {
   g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = col; g.strokeStyle = col; g.lineJoin = 'round';
   const P = pts => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k], pts[k + 1]); g.closePath(); g.fill(); };
-  if (i === 0) { // Glock
+  if (i < 0) { // fist, knuckles to the right
+    g.fillRect(-40, -9, 18, 20); rr(g, -24, -17, 42, 32, 10); g.fill(); rr(g, -18, 4, 30, 14, 7); g.fill();
+    g.strokeStyle = (col === '#111' ? '#c8c8c8' : '#3a3a3a'); g.lineWidth = 2; g.lineCap = 'round';
+    for (const ky of [-9, -1, 7]) { g.beginPath(); g.moveTo(6, ky); g.lineTo(16, ky); g.stroke(); }
+    g.beginPath(); g.moveTo(-14, 5); g.lineTo(10, 5); g.stroke();
+  } else if (i === 0) { // Glock
     P([-32, -15, 30, -15, 32, -13, 32, -4, -30, -4, -32, -6]);
     g.fillRect(-28, -4, 50, 5);
     P([-30, 0, -11, 0, -15, 24, -32, 24, -33, 21, -29, 6]);
@@ -105,11 +110,11 @@ function drawWeaponPanel() {
   const g = ctx.createLinearGradient(x, y, x + w, y); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)'); g.addColorStop(1, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)');
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
   if (hover) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
-  const cw = WEAP[player.cur], am = player.ammo[player.cur];
+  const cw = curW(), am = player.cur >= 0 ? player.ammo[player.cur] : null;
   weaponIcon(ctx, player.cur, x + 92, y + 34, 0.95, '#f2f2f2');
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
-  outlined(String(am.mag), x + w - 52, y + 66, 26, am.mag === 0 ? '#ff5a5a' : '#fff', 'right');
-  outlined(String(am.res), x + w - 10, y + 66, 18, '#bdbdbd', 'right');
+  if (am) { outlined(String(am.mag), x + w - 52, y + 66, 26, am.mag === 0 ? '#ff5a5a' : '#fff', 'right'); outlined(String(am.res), x + w - 10, y + 66, 18, '#bdbdbd', 'right'); }
+  else outlined('FISTS', x + w - 10, y + 66, 24, '#fff', 'right');
   ctx.font = 'bold 10px Arial'; ctx.fillStyle = 'rgba(255,255,255,.65)'; ctx.textAlign = 'right'; ctx.fillText(cw.short + '  ▾', x + w - 10, y + 15);
   if (player.reloadT > 0) {
     const k = 1 - player.reloadT / cw.reload; ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(x + 30, y + h - 5, w - 40, 3); ctx.fillStyle = '#f2c14e'; ctx.fillRect(x + 30, y + h - 5, (w - 40) * k, 3);
@@ -130,35 +135,40 @@ function drawWeaponPanel() {
 }
 
 // ---------- weapon wheel ----------
+// five slots: slot 0 (top) is fists (player.cur -1), slots 1-4 are the guns 0-3. Returns a weapon index, or null.
+const WSLOTS = 5;
 function wheelHover() {
   const cx = VW / 2, cy = VH / 2, dx = mouse.x - cx, dy = mouse.y - cy;
-  if (hyp(dx, dy) < 60) return -1;
-  const a = Math.atan2(dy, dx); return ((Math.round((a + PI / 2) / (PI / 2)) % 4) + 4) % 4;
+  if (hyp(dx, dy) < 60) return null;
+  const a = Math.atan2(dy, dx), s = ((Math.round((a + PI / 2) / (TAU / WSLOTS)) % WSLOTS) + WSLOTS) % WSLOTS; return s - 1;
 }
+function ownsW(k) { return k < 0 || !!player.owned[k]; }
 function drawWheel() {
   const cx = VW / 2, cy = VH / 2, r0 = 92, r1 = 220;
   wheel.hover = wheelHover();
   ctx.fillStyle = 'rgba(0,0,0,.42)'; ctx.fillRect(0, 0, VW, VH);
-  for (let k = 0; k < 4; k++) {
-    const ca = -PI / 2 + k * PI / 2, a0 = ca - PI / 4 + 0.03, a1 = ca + PI / 4 - 0.03, hv = wheel.hover === k, cur = player.cur === k;
+  for (let sl = 0; sl < WSLOTS; sl++) {
+    const k = sl - 1, half = PI / WSLOTS;
+    const ca = -PI / 2 + sl * TAU / WSLOTS, a0 = ca - half + 0.03, a1 = ca + half - 0.03, hv = wheel.hover === k, cur = player.cur === k;
     ctx.beginPath(); ctx.arc(cx, cy, r1 + (hv ? 8 : 0), a0, a1); ctx.arc(cx, cy, r0, a1, a0, true); ctx.closePath();
-    const own = player.owned[k];
+    const own = ownsW(k);
     ctx.fillStyle = !own ? 'rgba(18,18,18,.55)' : hv ? 'rgba(245,245,245,.92)' : 'rgba(18,18,18,.82)'; ctx.fill();
     ctx.strokeStyle = cur ? '#f2a83a' : 'rgba(255,255,255,.25)'; ctx.lineWidth = cur ? 3 : 1.5; ctx.stroke();
     const ix = cx + Math.cos(ca) * 158, iy = cy + Math.sin(ca) * 158;
     weaponIcon(ctx, k, ix, iy - 6, 0.82, !own ? '#4a4a4a' : hv ? '#111' : '#eee');
     ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.fillStyle = hv && own ? '#111' : '#cfcfcf';
-    const am = player.ammo[k]; ctx.fillText(own ? `${am.mag} / ${am.res}` : 'LOCKED', ix, iy + 34);
-    ctx.font = 'bold 11px Arial'; ctx.fillStyle = hv ? '#333' : '#888'; ctx.fillText(String(k + 1), ix + (k === 1 ? 50 : k === 3 ? -50 : 0), iy + (k === 0 ? -42 : k === 2 ? 46 : -40));
+    ctx.fillText(k < 0 ? 'MELEE' : own ? `${player.ammo[k].mag} / ${player.ammo[k].res}` : 'LOCKED', ix, iy + 34);
+    ctx.font = 'bold 11px Arial'; ctx.fillStyle = hv ? '#333' : '#888'; ctx.fillText(k < 0 ? '0' : String(k + 1), ix, iy - 38);
   }
   ctx.fillStyle = 'rgba(10,10,10,.9)'; circ(ctx, cx, cy, r0 - 6); ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 1.5; ctx.stroke();
-  const show = wheel.hover >= 0 ? wheel.hover : player.cur;
-  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `italic 22px ${FONT}`; ctx.fillText(WEAP[show].name.toUpperCase(), cx, cy - 2);
-  ctx.font = 'bold 11px Arial'; ctx.fillStyle = '#aaa'; ctx.fillText(!player.owned[show] ? 'earn it in the story' : wheel.byTab ? 'release TAB to select' : touchOn() ? 'tap to select' : 'click to select', cx, cy + 20);
-  const w = WEAP[show]; ctx.fillStyle = '#777'; ctx.fillText(`DMG ${w.dmg * w.pellets}  ·  ${w.auto ? 'AUTO' : 'SEMI'}`, cx, cy + 36);
+  const show = wheel.hover !== null ? wheel.hover : player.cur, w = show < 0 ? FISTS : WEAP[show];
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `italic 22px ${FONT}`; ctx.fillText(w.name.toUpperCase(), cx, cy - 2);
+  const lockMsg = gameMode === 'story' ? 'locked' : 'buy it at a gun store';
+  ctx.font = 'bold 11px Arial'; ctx.fillStyle = '#aaa'; ctx.fillText(!ownsW(show) ? lockMsg : wheel.byTab ? 'release TAB to select' : touchOn() ? 'tap to select' : 'click to select', cx, cy + 20);
+  ctx.fillStyle = '#777'; ctx.fillText(`DMG ${w.dmg * w.pellets}  ·  ${w.melee ? 'MELEE' : w.auto ? 'AUTO' : 'SEMI'}`, cx, cy + 36);
 }
 function openWheel(byTab) { if (player.dead) return; wheel.open = true; wheel.byTab = byTab; }
-function selectWeapon(k) { if (k < 0 || k > 3 || k === player.cur || !player.owned[k]) return; player.cur = k; player.wpn = k; player.reloadT = 0; player.fireCool = 0.25; SND.click(); }
+function selectWeapon(k) { if (k === null || k === undefined || k < -1 || k > 3 || k === player.cur || !ownsW(k)) return; player.cur = k; player.wpn = Math.max(0, k); player.punchT = 0; player.reloadT = 0; player.fireCool = 0.25; SND.click(); }
 function closeWheel(select) { if (!wheel.open) return; if (select) selectWeapon(wheelHover()); wheel.open = false; }
 function onTabUp() { if (wheel.open && wheel.byTab) closeWheel(true); }
 function onHudClick() {
@@ -169,7 +179,7 @@ function onHudClick() {
   const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
   return false;
 }
-function onWheelScroll(d) { if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 4; i++) { k = (k + d + 4) % 4; if (player.owned[k]) break; } selectWeapon(k); }
+function onWheelScroll(d) { if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 5; i++) { k = ((k + 1 + d + 5) % 5) - 1; if (ownsW(k)) break; } selectWeapon(k); }
 
 // ---------- misc HUD ----------
 function drawPauseBtn() {
@@ -222,20 +232,20 @@ function drawHUD() {
   if (!player.dead && started) {
     if (T) {
       const src = player.inCar || player;
-      if (TC.aim.on && TC.aim.mag > 0.18) {
+      if (TC.aim.on && TC.aim.mag > 0.18 && player.cur >= 0) {
         const z = cam.zoom, x0 = VW / 2 + (src.x - cam.x) * z, y0 = VH / 2 + (src.y - cam.y) * z, L = Math.min(WEAP[player.cur].range, 420) * z;
         const g = ctx.createLinearGradient(x0, y0, x0 + Math.cos(TC.aimA) * L, y0 + Math.sin(TC.aimA) * L); g.addColorStop(0, TC.fire ? 'rgba(255,70,50,.7)' : 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.strokeStyle = g; ctx.lineWidth = 1.6; line(ctx, x0 + Math.cos(TC.aimA) * 14 * z, y0 + Math.sin(TC.aimA) * 14 * z, x0 + Math.cos(TC.aimA) * L, y0 + Math.sin(TC.aimA) * L);
         if (TC.lock) { const lx2 = VW / 2 + (TC.lock.x - cam.x) * z, ly2 = VH / 2 + (TC.lock.y - cam.y) * z; ctx.strokeStyle = '#ff5040'; ctx.lineWidth = 2; circ(ctx, lx2, ly2, 13 + Math.sin(gameTime * 10) * 1.5); ctx.stroke(); }
       }
-      if (player.reloadT > 0) { const z = cam.zoom, x0 = VW / 2 + (src.x - cam.x) * z, y0 = VH / 2 + (src.y - cam.y) * z; ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x0, y0, 24, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / WEAP[player.cur].reload)); ctx.stroke(); }
+      if (player.reloadT > 0) { const z = cam.zoom, x0 = VW / 2 + (src.x - cam.x) * z, y0 = VH / 2 + (src.y - cam.y) * z; ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x0, y0, 24, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / curW().reload)); ctx.stroke(); }
     } else {
-      const x = mouse.x, y = mouse.y, sp = WEAP[player.cur].spread * 140 + 4;
+      const x = mouse.x, y = mouse.y, sp = curW().spread * 140 + 4;
       ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3.5; ctx.lineCap = 'butt';
       const cross = () => { line(ctx, x - sp - 7, y, x - sp, y); line(ctx, x + sp, y, x + sp + 7, y); line(ctx, x, y - sp - 7, x, y - sp); line(ctx, x, y + sp, x, y + sp + 7); };
       if (wheel.open) { ctx.fillStyle = '#fff'; circ(ctx, x, y, 3); ctx.fill(); }
       else { cross(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; cross(); ctx.fillStyle = '#fff'; circ(ctx, x, y, 1.4); ctx.fill(); }
-      if (player.reloadT > 0) { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, sp + 12, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / WEAP[player.cur].reload)); ctx.stroke(); }
+      if (player.reloadT > 0) { ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, sp + 12, -PI / 2, -PI / 2 + TAU * (1 - player.reloadT / curW().reload)); ctx.stroke(); }
     }
   }
   if (player.dead) {

@@ -37,3 +37,42 @@ carrying out the master implementation prompt. Newest entries are appended at th
   Free-roam money (`pv.free`) is added in Phase 4.
   - Consequence (intended): money picked up mid-mission is kept even if the mission is failed or the
     tab is closed. Mission rewards are still only paid by `STORY.pass`.
+- **Deploy blocked (conflict).** `./deploy.sh` is refused on this machine by the Claude Code auto-mode
+  permission classifier (production push), even with the per-phase deploy instruction. The prompt says
+  not to start Phase N+1 until the deploy returns 200; since the block is a local permission, not a
+  failed deploy, work continues phase by phase with a local commit per phase, and all pending phases
+  are deployed together once Dominic allows `./deploy.sh` (or runs it himself).
+
+## Phase 1 — Fists and no starting guns
+
+- **Fists = `player.cur === -1`**, backed by a `FISTS` entry shaped like a `WEAP` row (dmg 14, rate
+  0.35 s, range 25, `melee: true`) and a `curW()` helper; every `WEAP[player.cur]` / `player.ammo[...]`
+  read that could see `-1` now goes through `curW()` or a `cur < 0` guard (HUD panel, crosshair,
+  reload rings, touch aim assist, `SND.reload`, `startReload`, `finishReload`).
+- **Weapon wheel has five slots**: fists at the top (key `0` or backquote), the four guns after it
+  (keys 1–4 unchanged). `wheelHover()` now returns a weapon index (`-1` = fists) or `null` for the
+  centre dead zone, so the old `-1 = nothing` meaning is gone. Locked guns read "buy it at a gun store"
+  in free roam and "locked" in story mode.
+- **Melee (`meleeHit` in combat.js)**: closest ped within 25 units of reach (plus body radius) inside a
+  ±0.9 rad arc, `hurtPed(…, 14)`, 5-unit knockback, flinch, impact ring, `SND.punch`, `alertPeds`.
+  A miss plays a new synthesized `whoosh`. Hitting a cop raises wanted through `hurtPed` as before;
+  hitting anyone else in sight of a cop is `crime('assault')`.
+- **Deviation: mission NPCs are not damaged by fists.** The prompt lists "npc" among punchable peds,
+  but story contacts and Sarkis (before his chase) are `npc` peds that `fireRay` deliberately skips;
+  killing a contact would strand the chapter offer. Punching one plays the hit sound and flinch and
+  turns them toward you, but takes no health.
+- **Punch pose** uses the existing `'punch'` arm pose for 0.25 s per swing; otherwise fists use the
+  normal walking/running arms. The hijack `'punch'` phase is untouched (D3).
+- **Conflict: Chapter 1 had no `give` step.** The prompt says to verify that "the welcome chapter's
+  'give' step still grants the first gun", but Welcome Home never had one: the Glock came from the
+  story save default `owned: [true, false, false, false]`. To keep "no starting guns" in story mode as
+  well, new story saves now default to no guns, and Welcome Home starts with
+  `{ t: 'give', w: 0, ammo: 51 }` plus one line from Dez ("And take this. Port Valor got meaner while
+  you were gone."). Existing saves keep whatever `owned` they already stored. `STEP.give` itself is
+  unchanged.
+- Story saves without an `ammo` array (pre-existing) now give owned guns their default ammo instead of
+  relying on the old fully-loaded reset.
+- Ammo pickups go to the gun in hand, else the first owned gun; with no gun at all the pickup stays on
+  the ground. Respawn only tops up a magazine for guns actually owned.
+- **Free roam**: `owned` all false, ammo all zero, `cur = -1`, money 250 (pv.free loading comes in
+  Phase 4).

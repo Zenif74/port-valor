@@ -6,6 +6,9 @@ const WEAP = [
   { name: 'AK-47', short: 'AK-47', dmg: 40, rate: 0.1, auto: true, mag: 30, res: 270, spread: 0.05, range: 1300, pellets: 1, reload: 2.2, len: 24, recoil: 3 },
   { name: 'Shotgun', short: 'PUMP SHOTGUN', dmg: 17, rate: 0.85, auto: false, mag: 8, res: 72, spread: 0.2, range: 520, pellets: 9, reload: 2.4, len: 22, recoil: 6 },
 ];
+// player.cur === -1 means bare fists: no ammo, short melee swing
+const FISTS = { name: 'Fists', short: 'FISTS', dmg: 14, rate: 0.35, auto: true, mag: 0, res: 0, spread: 0.02, range: 25, pellets: 1, reload: 0, len: 6, recoil: 0, melee: true };
+function curW() { return player.cur < 0 ? FISTS : WEAP[player.cur]; }
 const cars = [], peds = [], pickups = [], parts = [], tracers = [], floats = [], pools = [], skids = [], scorch = [];
 let activeCars = [], pedsAll = [];
 let wanted = 0, heat = 0, seenT = 0, lastKnown = { x: 0, y: 0 }, starPulse = 0, dispatchT = 0, gameTime = 0;
@@ -111,6 +114,29 @@ function fireRay(ox, oy, ang, range, dmg, shooter) {
     else if (hit.ai && hit.driver && !hit.driver.isCop) hit.ai.panic = 8;
     if (fromPlayer && hit.isCop && hit.driver && wanted === 0) crime('assault');
   } else if (ht === 4) { heli.hp -= dmg; sparks(ex, ey, dx, dy, 4); }
+}
+// ---------- melee ----------
+// hitscan in front of the attacker: the closest ped whose body is within reach and inside a 100-degree arc
+function meleeHit(src) {
+  const reach = FISTS.range + 8; let best = null, bd = 1e9;
+  for (const p of peds) {
+    if (p === src || p.dead || p.state === 'dragged') continue;
+    const dx = p.x - src.x, dy = p.y - src.y; if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+    const d = hyp(dx, dy); if (d > reach) continue;
+    if (d > 9 && Math.abs(wrapA(Math.atan2(dy, dx) - src.a)) > 0.9) continue;
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (!best) { SND.whoosh(src.x, src.y); return null; }
+  const ux = (best.x - src.x) / (bd || 1), uy = (best.y - src.y) / (bd || 1);
+  SND.punch(best.x, best.y); cam.shake = Math.max(cam.shake, 2.5);
+  addP({ t: 'impact', x: best.x - ux * 4, y: best.y - uy * 4, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 8 });
+  best.x += ux * 5; best.y += uy * 5; best.flinch = 0.2;
+  if (best.npc) { best.a = Math.atan2(-uy, -ux); return best; } // mission contacts react but cannot be beaten (guns cannot hurt them either)
+  const wasCop = best.isCop;
+  hurtPed(best, FISTS.dmg, ux, uy, src);
+  if (!wasCop && src === player && wanted === 0 && copsWitness(best.x, best.y, 520)) crime('assault');
+  alertPeds(best.x, best.y, 200);
+  return best;
 }
 function hurtPed(p, dmg, dx, dy, by) {
   if (p === player) { playerDamage(dmg); bleed(p.x, p.y, dx, dy, 3); return; }

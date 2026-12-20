@@ -91,7 +91,7 @@ function assistAim(ox, oy, a, range) {
 function touchAim(ox, oy) {
   const A = TC.aim; TC.fire = false; TC.lock = null;
   if (!A.on || A.mag < 0.18) return null;
-  let a = A.a; const tgt = assistAim(ox, oy, a, WEAP[player.cur].range * 0.8);
+  let a = A.a; const tgt = assistAim(ox, oy, a, player.cur < 0 ? 90 : WEAP[player.cur].range * 0.8);
   if (tgt) { a = Math.atan2(tgt.y - oy, tgt.x - ox); TC.lock = tgt; }
   TC.aimA = a; TC.fire = A.mag > 0.62;
   return a;

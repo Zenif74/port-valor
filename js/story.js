@@ -32,8 +32,8 @@ const MISSIONS = [
   { id: 'welcome', title: 'Welcome Home', who: 'dez', at: LOC.garage, area: 'Suburbs', reward: 300,
     intro: [['nar', 'Six years ago Cal Reyes left Port Valor with a bus ticket and a grudge.'], ['nar', 'Now his cousin Dez has sent one message: "Come home. I need you."'],
       ['dez', 'Cal! Look at you. Six years and you still dress like a getaway driver.'], ['cal', 'Your message said you needed me. Here I am.'],
-      ['dez', "Ivo Sarkis and his Ridgebacks are buying up every garage on the south side. Mine's next."], ['dez', "So I'm going big. Cars in, cars out, no questions. Bring me something with four wheels."]],
-    steps: [{ t: 'tip', key: 'hijack' }, { t: 'enterCar', car: 'any', text: 'Get a car. Any car.' }, { t: 'goto', at: LOC.garageMark, r: 70, car: 'any', text: "Drive it to Dez's garage." }],
+      ['dez', "Ivo Sarkis and his Ridgebacks are buying up every garage on the south side. Mine's next."], ['dez', "So I'm going big. Cars in, cars out, no questions. Bring me something with four wheels."], ['dez', 'And take this. Port Valor got meaner while you were gone.']],
+    steps: [{ t: 'give', w: 0, ammo: 51 }, { t: 'tip', key: 'hijack' }, { t: 'enterCar', car: 'any', text: 'Get a car. Any car.' }, { t: 'goto', at: LOC.garageMark, r: 70, car: 'any', text: "Drive it to Dez's garage." }],
     outro: [['dez', "That's my cousin. Leave it running, I'll make it disappear."]] },
   { id: 'gold', title: 'Gold Rush', who: 'dez', at: LOC.garage, area: 'Uptown', reward: 800,
     intro: [['dez', 'Got a buyer who wants a gold sports car. Not yellow. Gold.'], ['cal', 'And you happen to know where one is.'], ['dez', 'Uptown, on Grove Ave. Some dentist parks it there every night like he is daring the city.'], ['dez', 'It has an alarm. When it screams, the cops come running. Shake them before you bring it here.']],
@@ -140,15 +140,15 @@ function npcAI(p, dt) {
 // ---------- the story director ----------
 const STORY = {
   on: false, save: null, offer: -1, M: null, cut: null, subs: [], banner: null, title: null, contact: null, hintT: 0, failInfo: null, tipShown: {},
-  load() { this.save = Object.assign({ done: [], money: 250, ammo: null, owned: [true, false, false, false] }, STORE.get('pv.story', {})); return this.save; },
+  load() { this.save = Object.assign({ done: [], money: 250, ammo: null, owned: [false, false, false, false] }, STORE.get('pv.story', {})); return this.save; },
   store() { STORE.set('pv.story', this.save); if (window.claude && window.claude.hot && window.claude.hot.snapshot) { /* registered in menu.js */ } },
   next() { const d = this.save.done; for (let i = 0; i < MISSIONS.length; i++) if (!d[i]) return i; return -1; },
   begin(idx) {
     this.on = true; this.load(); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
     money = this.save.money; moneyShown = money; player.owned = this.save.owned.slice();
     if (this.save.ammo) this.save.ammo.forEach((a, i) => { player.ammo[i].mag = a[0]; player.ammo[i].res = a[1]; });
-    else player.ammo.forEach((a, i) => { if (!player.owned[i]) { a.mag = 0; a.res = 0; } });
-    if (!player.owned[player.cur]) player.cur = 0;
+    else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
+    player.cur = -1; // fists are the default weapon
     const i = idx === undefined ? this.next() : idx;
     if (i >= 0) { const m = MISSIONS[i]; this.setOffer(i, true); this.place(m.at.x - 120, m.at.y); notify(`Chapter ${i + 1}: ${m.title}`); notify('Walk into the yellow marker to begin'); }
     else { this.offer = -1; this.place(LOC.home.x, LOC.home.y); notify('Story complete. The city is yours.'); }

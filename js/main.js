@@ -5,7 +5,8 @@ const cam = { x: 0, y: 0, zoom: 1, shake: 0 };
 const SPAWN = { x: XS[5] + PO, y: YS[5] + PO };
 
 const player = makePed(finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: '#4a3022', pantC: '#2f3e5c', shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }), SPAWN.x, SPAWN.y, false);
-Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [true, true, true, true], stepN: 0 });
+Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [false, false, false, false], stepN: 0, punchT: 0 });
+player.cur = -1; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
 
 function onScreen(x, y, m) { return Math.abs(x - cam.x) < VW / 2 / cam.zoom + m && Math.abs(y - cam.y) < VH / 2 / cam.zoom + m; }
 function playerDamage(d) {
@@ -26,7 +27,7 @@ function respawn() {
   const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
   clearWanted(); if (heli) heli.leave = true;
   for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
-  for (const w of player.ammo) w.mag = Math.max(w.mag, 1);
+  player.ammo.forEach((w, i) => { if (player.owned[i]) w.mag = Math.max(w.mag, 1); });
 }
 
 // ---------- entering / hijacking ----------
@@ -162,10 +163,16 @@ function runSeq(dt) {
 }
 
 // ---------- player update ----------
-function startReload() { const w = WEAP[player.cur], am = player.ammo[player.cur]; if (am.res <= 0 || am.mag >= w.mag || player.reloadT > 0) return; player.reloadT = w.reload; SND.reload(player.cur); }
-function finishReload() { const w = WEAP[player.cur], am = player.ammo[player.cur], n = Math.min(w.mag - am.mag, am.res); am.mag += n; am.res -= n; }
+function startReload() { if (player.cur < 0) return; const w = WEAP[player.cur], am = player.ammo[player.cur]; if (am.res <= 0 || am.mag >= w.mag || player.reloadT > 0) return; player.reloadT = w.reload; SND.reload(player.cur); }
+function finishReload() { if (player.cur < 0) return; const w = WEAP[player.cur], am = player.ammo[player.cur], n = Math.min(w.mag - am.mag, am.res); am.mag += n; am.res -= n; }
 function handleShooting(dt) {
   if (wheel.open || player.seq) return;
+  if (player.cur < 0) { // fists: melee swing on foot, nothing from inside a car
+    const want = (touchOn() && TC.fire) || mouse.down || mouse.clicked;
+    if (player.inCar || !want || player.fireCool > 0) return;
+    player.fireCool = FISTS.rate; player.punchT = 0.25; meleeHit(player);
+    return;
+  }
   const w = WEAP[player.cur], am = player.ammo[player.cur];
   if (keysPressed.KeyR) startReload();
   const tf = touchOn() && TC.fire, want = tf || (w.auto ? mouse.down : mouse.clicked);
@@ -192,6 +199,7 @@ function updatePlayer(dt) {
   if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
   P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
   for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
+  if (keysPressed.Digit0 || keysPressed.Backquote) selectWeapon(-1);
   if (keysPressed.KeyM) setMuted(!muted);
   if (keysPressed.KeyQ) cycleStation();
   if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
@@ -233,20 +241,26 @@ function updatePlayer(dt) {
     if (a !== null) P.a = a; else if (hyp(P.vx, P.vy) > 20) P.a += wrapA(Math.atan2(P.vy, P.vx) - P.a) * Math.min(1, dt * 10);
     mouse.wx = P.x + Math.cos(P.a) * (a !== null ? 160 : 40); mouse.wy = P.y + Math.sin(P.a) * (a !== null ? 160 : 40);
   } else P.a = Math.atan2(mouse.wy - P.y, mouse.wx - P.x);
-  P.wpn = P.cur; P.pose = P.reloadT > 0 ? null : 'gun';
+  P.wpn = P.cur;
+  if (P.cur < 0) { // fists: normal walking arms, the punch pose only while a swing is out
+    if (P.punchT > 0) { P.punchT -= dt; P.pose = 'punch'; P.punch = Math.sin(clamp(1 - P.punchT / 0.25, 0, 1) * PI); } else { P.pose = null; P.punch = 0; }
+  } else P.pose = P.reloadT > 0 ? null : 'gun';
   animPed(P, dt, false);
   const sn = Math.floor(P.ph / PI); if (sn !== P.stepN) { P.stepN = sn; if (P.moveAmt > 0.3) SND.step(P.x, P.y, P.running); }
   handleShooting(dt);
   if (keysPressed.KeyF || keysPressed.KeyE) { const c = nearestEnterable(); if (c) startEnter(c); }
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i]; if (hyp(p.x - P.x, p.y - P.y) > 22) continue;
-    collect(p); pickups.splice(i, 1);
+    if (collect(p) !== false) pickups.splice(i, 1);
   }
 }
 function collect(p) {
   if (p.type === 'cash') { money += p.amt; floatText(p.x, p.y - 10, '+$' + p.amt); SND.cash(); }
   else if (p.type === 'pkg') { p.got = true; floatText(p.x, p.y - 10, p.label.toUpperCase(), '#9ef09e'); SND.pkg(); }
-  else { const w = WEAP[player.cur]; player.ammo[player.cur].res += w.mag * 2; floatText(p.x, p.y - 10, '+AMMO', '#f2c14e'); SND.ammo(); }
+  else { // ammo goes to the gun in hand, or the first gun owned; with no gun it stays on the ground
+    const k = player.cur >= 0 ? player.cur : player.owned.indexOf(true); if (k < 0) return false;
+    player.ammo[k].res += WEAP[k].mag * 2; floatText(p.x, p.y - 10, '+AMMO', '#f2c14e'); SND.ammo();
+  }
 }
 
 // ---------- world management ----------
@@ -303,7 +317,7 @@ function update(dt) {
     if (!player.inCar && !player.hidden) { const dx = a.x - player.x, dy = a.y - player.y, d = hyp(dx, dy); if (d < 12 && d > 0.01) { a.x += dx / d * (12 - d); a.y += dy / d * (12 - d); } }
   }
   // pickups by car
-  if (player.inCar) for (let i = pickups.length - 1; i >= 0; i--) { const p = pickups[i]; if (hyp(p.x - player.inCar.x, p.y - player.inCar.y) < 34) { collect(p); pickups.splice(i, 1); } }
+  if (player.inCar) for (let i = pickups.length - 1; i >= 0; i--) { const p = pickups[i]; if (hyp(p.x - player.inCar.x, p.y - player.inCar.y) < 34 && collect(p) !== false) pickups.splice(i, 1); }
   updateWanted(dt); updateHeli(dt); updateFx(dt);
   // camera
   let tx = f.x, ty = f.y, tz = 1.45;
@@ -362,8 +376,8 @@ function resetWorld() {
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
-  Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: 0, wpn: 0, owned: [true, true, true, true], hurtFlash: 0, sinceHurt: 99 });
-  player.ammo = WEAP.map(w => ({ mag: w.mag, res: w.res }));
+  Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: -1, wpn: 0, owned: [false, false, false, false], hurtFlash: 0, sinceHurt: 99, punchT: 0 });
+  player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
   wheel.open = false; wastedT = 0; timeScale = 1; carLabel.t = 0;
 }
 function populate(x, y) {
