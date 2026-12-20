@@ -22,7 +22,8 @@ function touchButtons() {
     L.push({ id: 'brake', x: VW - R * 2 - 250, y: VH - 66, r: 40, label: 'BRAKE', hold: 'KeyS' });
     if (player.inCar.isCop) L.push({ id: 'siren', x: bx - 96, y: by - 56, r: 26, label: 'SIREN', key: 'KeyG' });
   } else if (!player.seq) {
-    const c = nearestEnterable();
+    const c = nearStore() ? null : nearestEnterable();
+    if (nearStore()) L.push({ id: 'shop', x: bx, y: by, r: 42, label: 'SHOP', key: 'KeyF', hot: true });
     if (c) L.push({ id: 'enter', x: bx, y: by, r: 42, label: c.driver ? 'HIJACK' : 'ENTER', key: 'KeyF', hot: true });
     L.push({ id: 'reload', x: bx - 96, y: by + 34, r: 30, label: 'RELOAD', key: 'KeyR' });
     L.push({ id: 'sprint', x: bx - 170, y: by + 96, r: 27, label: 'RUN', hold: 'ShiftLeft' });
@@ -42,7 +43,8 @@ function touchStart(e) {
     const x = t.clientX, y = t.clientY; mouse.x = x; mouse.y = y;
     if (!started || paused) continue;
     if (STORY.cut) { STORY.tap(x, y); continue; }
-    if (wheel.open) { onHudClick(); continue; }
+    if (wheel.open || shop.open) { onHudClick(); continue; }
+    const sp = shopPromptRect; if (sp && x > sp.x && x < sp.x + sp.w && y > sp.y && y < sp.y + sp.h) { const s = nearStore(); if (s) { openShop(s); continue; } }
     const pr = pauseRect(); if (x > pr.x - 8 && x < pr.x + pr.w + 8 && y > pr.y - 8 && y < pr.y + pr.h + 8) { openPause(); continue; }
     const r = hudWeapRect; if (!player.dead && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) { openWheel(false); continue; }
     const b = TC.list.find(q => hyp(x - q.x, y - q.y) < q.r + 12);

@@ -215,8 +215,33 @@ function genMega(b) {
   for (let k = 0; k < 4; k++) props.push({ t: 'bench', x: x0 + 24 + k * (W - 48) / 3, y: y0 + 4, a: 0 });
 }
 
-// gun store block: filled in by Phase 4; until a store is forced nothing calls it
-function genGunBlock(b) { downtownLot(b); }
+// ---------- gun stores ----------
+// four stores on fixed blocks; each faces a street with a recessed doorway where a cashier stands
+const GUNBLOCKS = [[8, 8, 'n', 'DOWNTOWN'], [2, 2, 'n', 'UPTOWN'], [0, 8, 'w', 'HARBOR AVE'], [8, 11, 'n', 'SUBURBS']];
+for (const g of GUNBLOCKS) forceBlock(g[0], g[1], 'gunstore');
+const GUNSTORES = []; // { x, y: door point on the sidewalk edge, nx, ny: outward normal, cx, cy: cashier spot, area, ped }
+function genGunBlock(b) {
+  const def = GUNBLOCKS.find(g => g[0] === b.i && g[1] === b.j), side = def[2];
+  const W = b.x1 - b.x0, H = b.y1 - b.y0, L = side === 'n' ? W : H, c = L / 2;
+  const R = (u, v, du, dv) => side === 'n' ? [b.x0 + u, b.y0 + v, du, dv] : [b.x0 + v, b.y0 + u, dv, du];
+  const P = (u, v) => side === 'n' ? { x: b.x0 + u, y: b.y0 + v } : { x: b.x0 + v, y: b.y0 + u };
+  const wall = '#c8372d', roof = '#b8322a', D = 116;
+  // ground: the storefront strip, then district-appropriate filler behind it
+  const front = R(0, 0, L, D + 6); b.g.push({ t: 'conc', x: front[0], y: front[1], w: front[2], h: front[3] });
+  const mat = R(c - 22, 0, 44, 34); b.g.push({ t: 'asph', x: mat[0], y: mat[1], w: mat[2], h: mat[3] });
+  const left = addB(...R(c - 100, 6, 78, D - 6), 34, 'mid', wall, roof); left.sign = 'GUNS'; left.det.length = 0;
+  const right = addB(...R(c + 22, 6, 78, D - 6), 34, 'mid', wall, roof); right.gunIcon = true; right.det.length = 0;
+  addB(...R(c - 22, 36, 44, D - 36), 34, 'mid', shade(wall, -0.1), roof).det.length = 0;
+  const door = P(c, 0), cash = P(c, 26), cnt = P(c, 17);
+  props.push({ t: 'counter', x: cnt.x, y: cnt.y, a: side === 'n' ? 0 : PI / 2 });
+  solids.push({ x: cnt.x, y: cnt.y, r: 8, _q: 0 });
+  GUNSTORES.push({ x: door.x, y: door.y, nx: side === 'n' ? 0 : -1, ny: side === 'n' ? -1 : 0, cx: cash.x, cy: cash.y, area: def[3], ped: null });
+  // behind the store
+  const back = R(0, D + 12, L, (side === 'n' ? H : W) - D - 12);
+  if (b.d === 2) { suburbRow(b, false); for (let k = 0; k < 4; k++) addTree(b.x0 + 30 + k * (W - 60) / 3, b.y0 + D + 40, sr(14, 20)); }
+  else if (b.d === 1) { b.g.push({ t: 'conc', x: back[0], y: back[1], w: back[2], h: back[3] }); addB(back[0] + 6, back[1] + 6, back[2] / 2 - 10, back[3] - 12, sr(60, 140), 'mid', spick(['#b0614a', '#c49c74', '#d6c6a3']), '#6e6a66'); addB(back[0] + back[2] / 2 + 4, back[1] + 6, back[2] / 2 - 10, back[3] - 12, sr(60, 140), 'brown', spick(['#8a4f3a', '#9a5b45']), '#4b4946'); }
+  else { b.g.push({ t: 'asph', x: back[0], y: back[1], w: back[2], h: back[3] }); parkingLot(b, back[0] + 4, back[1] + 4, back[2] - 8, back[3] - 8); }
+}
 
 // ---------- coast generation ----------
 // The strip west of Harbor Ave: boardwalk, Ocean Blvd, beach props, the pleasure pier and the harbor aprons.
@@ -619,6 +644,7 @@ function drawProp(g, p) {
       for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? p.c : '#f6f2e8'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 13, k * TAU / 8, (k + 1) * TAU / 8); g.closePath(); g.fill(); }
       g.fillStyle = '#555'; circ(g, 0, 0, 1.5); g.fill(); g.restore(); break;
     case 'towel': g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c; g.fillRect(-6, -11, 12, 22); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(-6, -8, 12, 2); g.fillRect(-6, 6, 12, 2); g.restore(); break;
+    case 'counter': g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(-15, -3, 32, 9); g.fillStyle = '#5a3e26'; g.fillRect(-16, -4.5, 32, 9); g.fillStyle = '#8a6a48'; g.fillRect(-16, -4.5, 32, 3); g.fillStyle = '#2a2d33'; g.fillRect(6, -3, 7, 5); g.restore(); break;
     case 'bollard': g.fillStyle = '#222'; circ(g, p.x, p.y, 3.2); g.fill(); g.fillStyle = '#555'; circ(g, p.x - .6, p.y - .6, 1.6); g.fill(); break;
     case 'boat': { g.save(); g.translate(p.x, p.y); g.rotate(p.a); const L = p.L, B = L * 0.32;
       g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(3, 3, L / 2, B / 2, 0, 0, TAU); g.fill();
@@ -865,6 +891,7 @@ function drawRoof(b) {
       case 'hatch': ctx.fillStyle = '#6a6460'; ctx.fillRect(d.x, d.y, 8, 8); ctx.strokeStyle = '#3a3634'; ctx.lineWidth = 1; ctx.strokeRect(d.x, d.y, 8, 8); break;
     }
   }
+  if (b.gunIcon && typeof weaponIcon === 'function') { ctx.fillStyle = 'rgba(20,20,24,.85)'; ctx.fillRect(x + 4, y + 4, w - 8, 30); weaponIcon(ctx, 0, x + w / 2, y + 19, 0.45, '#ffe9a8'); }
   if (b.sign) { // a sign plate on the roof edge facing the street
     const fs = Math.max(9, Math.min(18, w / (b.sign.length * 0.62)));
     ctx.fillStyle = 'rgba(20,20,24,.85)'; ctx.fillRect(x + 4, y + 4, w - 8, fs + 8);

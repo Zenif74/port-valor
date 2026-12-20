@@ -71,6 +71,7 @@ function drawMinimap() {
   const zoom = 1.25;
   ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -(f.x - WX0) * MMS, -f.y * MMS); ctx.restore();
   const M = (x, y) => [cx + (x - f.x) * MMS * zoom, cy + (y - f.y) * MMS * zoom];
+  for (const s of GUNSTORES) { const p = M(s.x, s.y); if (hyp(p[0] - cx, p[1] - cy) < R - 8) gunBlip(ctx, p[0], p[1], 1); }
   // search zone
   if (wanted > 0 && seenT > 1.5) {
     const p = M(lastKnown.x, lastKnown.y), bl = Math.floor(gameTime * 3) % 2;
@@ -175,11 +176,65 @@ function onHudClick() {
   if (!started || paused) return true;
   if (STORY.cut) { STORY.tap(mouse.x, mouse.y); return true; }
   if (wheel.open) { closeWheel(true); return true; }
+  if (shop.open) { shopClick(mouse.x, mouse.y); return true; }
+  const sp = shopPromptRect; if (sp && mouse.x > sp.x && mouse.x < sp.x + sp.w && mouse.y > sp.y && mouse.y < sp.y + sp.h) { const s = nearStore(); if (s) openShop(s); return true; }
   const pr = pauseRect(); if (mouse.x > pr.x && mouse.x < pr.x + pr.w && mouse.y > pr.y && mouse.y < pr.y + pr.h) { openPause(); return true; }
   const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
   return false;
 }
 function onWheelScroll(d) { if (!started || player.dead || paused) return; let k = player.cur; for (let i = 0; i < 5; i++) { k = ((k + 1 + d + 5) % 5) - 1; if (ownsW(k)) break; } selectWeapon(k); }
+
+// ---------- gun store menu ----------
+let shopPromptRect = null;
+function gunBlip(g, x, y, k) {
+  g.font = 'bold ' + Math.round(8 * k) + 'px Arial'; const w = 26 * k, h = 11 * k;
+  g.fillStyle = '#d8402f'; rr(g, x - w / 2, y - h / 2, w, h, 2.5 * k); g.fill(); g.strokeStyle = '#111'; g.lineWidth = 1; g.stroke();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GUNS', x, y + 0.5); g.textBaseline = 'alphabetic';
+}
+function shopLayout() {
+  const w = Math.min(620, VW - 40), rowH = Math.min(86, (VH - 210) / 4), h = 150 + rowH * 4, x = VW / 2 - w / 2, y = VH / 2 - h / 2;
+  return { x, y, w, h, rowH };
+}
+function drawShop() {
+  const L = shopLayout(), { x, y, w, h, rowH } = L, btns = [];
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = 'rgba(16,16,18,.95)'; rr(ctx, x, y, w, h, 14); ctx.fill(); ctx.strokeStyle = '#d8402f'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.font = `30px ${FONT}`; ctx.fillText('PORT VALOR GUNS', x + 24, y + 48);
+  ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999'; ctx.fillText((shop.store ? shop.store.area + ' · ' : '') + (gameMode === 'story' ? 'Story: only guns you have been given are for sale' : 'Cash only, no questions'), x + 24, y + 70);
+  moneyShown = lerp(moneyShown, money, 0.15); if (Math.abs(moneyShown - money) < 1) moneyShown = money;
+  outlined('$' + Math.round(moneyShown).toLocaleString('en-US'), x + w - 70, y + 50, 30, '#73d873', 'right', '#0d2a0d');
+  const cb = { x: x + w - 54, y: y + 16, w: 38, h: 38, act: 'close' }; btns.push(cb);
+  ctx.fillStyle = 'rgba(255,255,255,.1)'; rr(ctx, cb.x, cb.y, cb.w, cb.h, 8); ctx.fill(); ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2.5; line(ctx, cb.x + 12, cb.y + 12, cb.x + 26, cb.y + 26); line(ctx, cb.x + 26, cb.y + 12, cb.x + 12, cb.y + 26);
+  const btn = (bx, by, bw, bh, label, sub, on, act, k) => {
+    const hv = !touchOn() && on && mouse.x > bx && mouse.x < bx + bw && mouse.y > by && mouse.y < by + bh;
+    ctx.fillStyle = !on ? 'rgba(255,255,255,.06)' : hv ? '#f04a38' : '#c8372d'; rr(ctx, bx, by, bw, bh, 8); ctx.fill();
+    ctx.textAlign = 'center'; ctx.fillStyle = on ? '#fff' : '#777'; ctx.font = 'bold 14px Arial'; ctx.fillText(label, bx + bw / 2, by + (sub ? bh / 2 - 2 : bh / 2 + 5));
+    if (sub) { ctx.font = 'bold 11px Arial'; ctx.fillStyle = on ? 'rgba(255,255,255,.8)' : '#666'; ctx.fillText(sub, bx + bw / 2, by + bh / 2 + 13); }
+    btns.push({ x: bx, y: by, w: bw, h: bh, act, k, on });
+  };
+  for (let k = 0; k < 4; k++) {
+    const ry = y + 90 + k * rowH, wpn = WEAP[k], own = player.owned[k], locked = storeLocked(k);
+    ctx.fillStyle = k % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.06)'; ctx.fillRect(x + 12, ry, w - 24, rowH - 6);
+    weaponIcon(ctx, k, x + 70, ry + rowH / 2 - 4, Math.min(0.75, rowH / 110), locked ? '#4a4a4a' : '#eee');
+    ctx.textAlign = 'left'; ctx.fillStyle = locked ? '#777' : '#fff'; ctx.font = `20px ${FONT}`; ctx.fillText(wpn.name.toUpperCase(), x + 130, ry + rowH / 2 - 6);
+    ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999';
+    ctx.fillText(own ? `OWNED · ${player.ammo[k].mag} / ${player.ammo[k].res}` : locked ? 'LOCKED' : '$' + GUN_PRICE[k].toLocaleString('en-US'), x + 130, ry + rowH / 2 + 14);
+    const bw = Math.min(130, (w - 300) / 2), bh = Math.min(52, rowH - 22), by = ry + (rowH - 6 - bh) / 2;
+    if (own) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'OWNED', null, false, null, k);
+    else if (locked) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'LOCKED', null, false, null, k);
+    else btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'BUY', '$' + GUN_PRICE[k], money >= GUN_PRICE[k], 'gun', k);
+    btn(x + w - 24 - bw, by, bw, bh, '+1 MAG', own ? '$' + MAG_PRICE[k] : 'own it first', own && money >= MAG_PRICE[k] && player.ammo[k].res < wpn.res, 'ammo', k);
+  }
+  if (shop.flash > 0) { shop.flash -= hudDt; ctx.globalAlpha = clamp(shop.flash * 2, 0, 1); ctx.textAlign = 'center'; ctx.font = 'bold 15px Arial'; ctx.fillStyle = '#ffe9a8'; ctx.fillText(shop.msg, VW / 2, y + h - 22); ctx.globalAlpha = 1; }
+  else { ctx.textAlign = 'center'; ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#777'; ctx.fillText(touchOn() ? 'Tap outside to close' : 'Esc or click outside to close', VW / 2, y + h - 22); }
+  shop.btns = btns;
+}
+function shopClick(mx, my) {
+  const L = shopLayout();
+  if (mx < L.x || mx > L.x + L.w || my < L.y || my > L.y + L.h) { closeShop(); return; }
+  const b = shop.btns.find(q => mx > q.x && mx < q.x + q.w && my > q.y && my < q.y + q.h); if (!b) return;
+  if (b.act === 'close') closeShop(); else if (b.act === 'gun') buyGun(b.k); else if (b.act === 'ammo') buyAmmo(b.k);
+}
 
 // ---------- misc HUD ----------
 function drawPauseBtn() {
@@ -216,8 +271,18 @@ function drawHUD() {
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(VW / 2 - w / 2, ny - 18, w, 28); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(n.t, VW / 2, ny + 1); ny += 34;
   }
   ctx.globalAlpha = 1;
+  // gun store door prompt (tappable on touch)
+  shopPromptRect = null;
+  const gs = !shop.open ? nearStore() : null;
+  if (gs) {
+    const t = T ? 'TAP TO ENTER GUN STORE' : 'PRESS F TO ENTER GUN STORE';
+    ctx.font = `22px ${FONT}`; const w = ctx.measureText(t).width + 44, h = 46, x = VW / 2 - w / 2, y = VH - (T ? 190 : 120);
+    shopPromptRect = { x, y, w, h };
+    ctx.fillStyle = 'rgba(0,0,0,.78)'; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.strokeStyle = '#d8402f'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, VW / 2, y + h / 2 + 1); ctx.textBaseline = 'alphabetic';
+  }
   // contextual hint (keyboard players; touch players get the HIJACK button)
-  if (!T && !player.inCar && !player.seq && !player.dead) {
+  if (!T && !player.inCar && !player.seq && !player.dead && !gs) {
     const c = nearestEnterable();
     if (c) { ctx.font = 'bold 14px Arial'; const t = c.driver ? 'Press F to hijack' : 'Press F to enter'; const w = ctx.measureText(t).width + 26; ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(22, VH - 58, w, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 35, VH - 37); }
   }
@@ -228,6 +293,7 @@ function drawHUD() {
   drawStoryHUD();
   if (T) drawTouch();
   if (wheel.open) drawWheel();
+  if (shop.open) { drawShop(); return; }
   // aim: crosshair for mouse, laser sight and lock ring for touch
   if (!player.dead && started) {
     if (T) {

@@ -284,7 +284,7 @@ function updatePlayer(dt) {
   animPed(P, dt, false);
   const sn = Math.floor(P.ph / PI); if (sn !== P.stepN) { P.stepN = sn; if (P.moveAmt > 0.3) SND.step(P.x, P.y, P.running); }
   handleShooting(dt);
-  if (keysPressed.KeyF || keysPressed.KeyE) { const c = nearestEnterable(); if (c) startEnter(c); }
+  if (keysPressed.KeyF || keysPressed.KeyE) { const gs = nearStore(); if (gs) openShop(gs); else { const c = nearestEnterable(); if (c) startEnter(c); } }
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i]; if (hyp(p.x - P.x, p.y - P.y) > 22) continue;
     if (collect(p) !== false) pickups.splice(i, 1);
@@ -325,6 +325,7 @@ function manage(dt) {
 
 // ---------- update ----------
 function update(dt) {
+  faceCashiers();
   gameTime += dt; lightT += dt;
   const f = player.inCar || player;
   activeCars = cars.filter(c => Math.abs(c.x - f.x) < 1900 && Math.abs(c.y - f.y) < 1500);
@@ -390,6 +391,7 @@ function render() {
   for (const p of peds) if (!p.dead && p.state !== 'dragged' && inView(p, 30)) drawPed(p);
   for (const c of activeCars) if (inView(c, 60)) drawCar(c);
   for (const p of peds) if (p.state === 'dragged') drawPed(p);
+  for (const s of GUNSTORES) if (s.ped && inView(s.ped, 30)) drawPed(s.ped);
   if (!player.under && !player.hidden && !player.dead) drawPed(player);
   // buildings
   gridQ(BG, vx0 - 460, vy0 - 460, vx1 + 400, vy1 + 400, tmpVis); // tall towers throw shadows ~0.42 H to the south-east
@@ -412,6 +414,7 @@ function render() {
 // ---------- world reset / population ----------
 function spawnParked() { for (const s of parkSpots) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }
 function resetWorld() {
+  shop.open = false; shop.store = null;
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
@@ -452,6 +455,48 @@ function saveTick(dt) {
 function flushSave() {
   SAVE.t = 0; if (!started) return;
   if (gameMode === 'story' && STORY.save) { STORY.save.money = money; STORY.store(); }
+  else if (gameMode === 'free') { const f = STORE.get('pv.free', {}) || {}; f.money = money; STORE.set('pv.free', f); }
+}
+
+// ---------- gun stores ----------
+// Q5 prices. D4: free roam sells all four guns; story mode only sells ammo for guns a chapter has given you.
+const GUN_PRICE = [400, 900, 1500, 1200], MAG_PRICE = [50, 80, 120, 100];
+const shop = { open: false, store: null, btns: [], flash: 0, msg: '' };
+function initCashiers() {
+  const look = finishLook({ fem: false, skin: '#8d5a3c', hairC: '#151010', hair: 'buzz', top: 'shirt', topC: '#2d2d30', pantC: '#3a3328', shoeC: '#151515', build: 1.12, sh: 1.04, acc: null, speed: 40 });
+  for (const s of GUNSTORES) { s.ped = makePed(look, s.cx, s.cy, false); s.ped.a = Math.atan2(s.ny, s.nx); s.ped.state = 'idle'; s.ped.npc = true; }
+}
+function nearStore() {
+  const P = player; if (P.inCar || P.seq || P.dead || !started) return null;
+  for (const s of GUNSTORES) if (hyp(P.x - s.x, P.y - s.y) < 35) return s;
+  return null;
+}
+function faceCashiers() { // cashiers face the street, and turn to the player when they come close
+  for (const s of GUNSTORES) {
+    const p = s.ped; if (!p) continue; const d = hyp(player.x - p.x, player.y - p.y);
+    const want = d < 90 && !player.inCar ? Math.atan2(player.y - p.y, player.x - p.x) : Math.atan2(s.ny, s.nx);
+    p.a += wrapA(want - p.a) * 0.15; p.pose = null; p.moveAmt = 0;
+  }
+}
+function storeLocked(k) { return gameMode === 'story' && !player.owned[k]; }
+function openShop(s) { if (shop.open) return; shop.open = true; shop.store = s; shop.msg = ''; shop.flash = 0; touchReset(); mouse.down = false; wheel.open = false; SND.ui(); }
+function closeShop() { if (!shop.open) return; shop.open = false; shop.store = null; last = performance.now(); SND.uiBack(); }
+function shopMsg(t) { shop.msg = t; shop.flash = 1.6; }
+function buyGun(k) {
+  if (player.owned[k]) return;
+  if (storeLocked(k)) { shopMsg('Locked: not available yet'); SND.click(); return; }
+  if (money < GUN_PRICE[k]) { shopMsg('Not enough cash'); SND.click(); return; }
+  money -= GUN_PRICE[k]; player.owned[k] = true; const w = WEAP[k]; player.ammo[k] = { mag: w.mag, res: w.mag };
+  selectWeapon(k); SND.cash(); shopMsg('Bought the ' + w.name); notify(`${w.name} bought · -$${GUN_PRICE[k]}`);
+  if (gameMode === 'story') STORY.persist();
+}
+function buyAmmo(k) {
+  if (!player.owned[k]) return;
+  const w = WEAP[k], am = player.ammo[k];
+  if (am.res >= w.res) { shopMsg('Ammo is full'); SND.click(); return; }
+  if (money < MAG_PRICE[k]) { shopMsg('Not enough cash'); SND.click(); return; }
+  money -= MAG_PRICE[k]; am.res = Math.min(w.res, am.res + w.mag); SND.cash(); shopMsg(`+${w.mag} rounds for the ${w.name}`);
+  if (gameMode === 'story') STORY.persist();
 }
 addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
@@ -462,6 +507,7 @@ function frame(now) {
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
   perfTick(rdt);
   if (!started) { menuTick(rdt); render(); renderedPaused = false; }
+  else if (!paused && shop.open) { faceCashiers(); render(); renderedPaused = false; } // the store menu pauses the world
   else if (!paused) {
     timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
     update(rdt * timeScale); render(); renderedPaused = false;
@@ -474,6 +520,7 @@ addEventListener('keydown', e => { if (e.code === 'Tab' && started && !paused &&
 
 // ---------- init ----------
 genWorld();
+initCashiers();
 renderMinimap();
 // world checksum: identical on every load now that generation only uses the seeded stream
 const WORLD_SUM = (() => {

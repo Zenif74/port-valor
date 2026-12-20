@@ -154,3 +154,34 @@ carrying out the master implementation prompt. Newest entries are appended at th
   are the fair comparison.
 - **Expected visual change**: every block after the first forced one re-rolls (the seeded stream
   advances differently), so the city differs from Phase 2's everywhere, deterministically.
+
+## Phase 4 — Money economy and gun stores
+
+- **Stores**: four, on forced blocks: Harbor Ave × 6th St (block 0,8, facing west toward the coast),
+  uptown (2,2), downtown (8,8) and suburbs (8,11), each facing a street. Each is a red storefront
+  (two `mid` buildings with a `GUNS` roof sign and a pistol roof icon, plus a back room) around a
+  recessed doorway with a counter. No new building kind: `b.sign` / `b.gunIcon` flags on `mid`.
+  The rest of each block is district-appropriate (lot downtown, mid-rises uptown, houses in the
+  suburbs). `GUNSTORES` holds the door point, outward normal and cashier spot.
+- **Cashier**: one static ped per store (`makePed` + `drawPed`, `npc: true`), kept out of the `peds`
+  array so it has no AI and cannot be shot, run over or robbed. It faces the street and turns toward
+  the player within 90 units. `initCashiers()` runs after `genWorld()` (makePed lives in peds.js).
+- **Door interaction**: on foot within 35 units of the door. Desktop: a canvas prompt "PRESS F TO
+  ENTER GUN STORE", and F/E opens the store instead of entering a nearby car. Touch: "TAP TO ENTER GUN
+  STORE" prompt (tappable) and the contextual button becomes SHOP. Minimap: a red "GUNS" blip per store.
+- **Menu**: canvas overlay in the drawWheel style, header "PORT VALOR GUNS", animated money counter,
+  four rows (icon, name, price / OWNED / LOCKED, BUY, +1 MAG), close button; tap or click outside, or
+  Esc, closes it. While it is open the world does not update (render only), and the cashiers keep
+  facing the player. Opening the pause menu closes the store.
+- **Prices (Q5)**: Glock $400, SMG $900, AK-47 $1500, Shotgun $1200; one magazine $50 / $80 / $120 /
+  $100. A bought gun comes with one full magazine loaded and one spare; +1 MAG adds one magazine of
+  reserve, capped at the weapon's normal reserve max. Buying a gun equips it.
+- **D4 in story mode**: a gun is LOCKED until a chapter's `give` grants it; since `give` already makes
+  the gun owned, in practice the story store sells ammo for given guns. Story purchases call
+  `STORY.persist()` so owned guns and ammo are written with the money.
+- **Wallets (D1)**: `pv.free = { money }` is written by the same 2.5 s debounce and the
+  pagehide/visibilitychange flush. `startGame('free')` loads it when present and valid, else $250.
+  `pv.story` keys are unchanged.
+- **Deviation / open question**: per 1.3 and 4.4 only free-roam *money* persists. Guns bought in free
+  roam are not saved, so every new free-roam session starts unarmed with the saved cash. If guns should
+  persist too, the natural extension is `pv.free.owned` / `pv.free.ammo`.

@@ -78,18 +78,19 @@ function startGame(mode, idx) {
   initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
-    STORY.end(); money = 250; moneyShown = money; player.owned = [false, false, false, false]; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.cur = -1;
+    const fr = STORE.get('pv.free', null); // D1: free roam has its own wallet; absent or old saves start at $250
+    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; player.owned = [false, false, false, false]; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.cur = -1;
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
   } else { STORY.begin(idx === -1 ? undefined : idx); if (idx === -1) STORY.offer = -1; }
   populate(player.x, player.y);
 }
 function openPause() {
-  if (!started || paused) return; paused = true; touchReset(); mouse.down = false; wheel.open = false;
+  if (!started || paused) return; if (shop.open) closeShop(); paused = true; touchReset(); mouse.down = false; wheel.open = false;
   audioPause(true); showUI('pause');
 }
 function closePause() { if (!paused) return; paused = false; audioPause(false); hideUI(); last = performance.now(); }
 function quitToTitle() {
-  flushSave();
+  flushSave(); shop.open = false;
   if (gameMode === 'story' && !STORY.M) STORY.persist();
   STORY.end(); resetWorld(); started = false; paused = false; gameMode = null; audioPause(false);
   cam.x = SPAWN.x - 300; cam.y = SPAWN.y - 200; populate(cam.x, cam.y);
@@ -147,6 +148,7 @@ addEventListener('keydown', e => {
     if (!started) { if (UI.panel) { SND.uiBack(); setPanel(null); } return; }
     if (paused) { closePause(); return; }
     if (wheel.open) { closeWheel(false); return; }
+    if (shop.open) { closeShop(); return; }
     if (STORY.cut) { if (e.code === 'Escape') STORY.skip(); return; }
     openPause();
   }
