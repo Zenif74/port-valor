@@ -231,7 +231,7 @@ const STORY = {
   retry(idx) {
     const m = MISSIONS[idx]; clearWanted(); if (heli) heli.leave = true;
     if (player.inCar) { player.inCar.player = false; player.inCar = null; }
-    Object.assign(player, { hp: 100, armor: Math.max(player.armor, 25), hidden: false, under: false, seq: null, vx: 0, vy: 0, dead: false, state: 'player' });
+    Object.assign(player, { hp: 100, armor: Math.max(player.armor, 25), hidden: false, under: false, seq: null, vx: 0, vy: 0, dead: false, state: 'player', roll: 0 });
     for (const a of player.ammo) if (a.res + a.mag > 0) a.mag = Math.max(a.mag, 1);
     this.place(m.at.x - 90, m.at.y); this.setOffer(idx, true); this.startMission(idx, false);
   },

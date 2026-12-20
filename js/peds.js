@@ -85,7 +85,7 @@ function drawPed(p) {
   if (p.dead || p.state === 'ragdoll') { drawBody(p, s); ctx.restore(); return; }
   const cr = (p.pose === 'cower' || p.state === 'getup') ? 0.84 : 1;
   ctx.fillStyle = 'rgba(0,0,0,0.26)'; ell(ctx, 2.4, 3.2, 8 * s, 6.6 * s); ctx.fill();
-  ctx.rotate(p.a); ctx.scale(s * cr, s * cr);
+  ctx.rotate(p.a + (p.roll || 0)); ctx.scale(s * cr, s * cr); // roll: tumbling after a bail-out
   const sh = L.sh, m = p.moveAmt || 0, run = p.running;
   const A = (run ? 7.5 : 4.7) * m, sw = Math.sin(p.ph || 0);
   ctx.lineCap = 'round';

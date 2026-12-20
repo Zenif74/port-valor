@@ -142,7 +142,7 @@ function carPhys(c, dt) {
   else if (c.thr < 0) { if (fwd > 10) acc = c.thr * 1000; else acc = c.thr * T.acc * 0.6 * (1 - Math.max(0, -fwd) / (T.max * 0.3)); }
   fwd += acc * dt;
   if (c.brk > 0) { const d = Math.min(Math.abs(fwd), 950 * c.brk * dt); fwd -= Math.sign(fwd) * d; }
-  fwd -= fwd * (c.thr === 0 ? 0.7 : 0.2) * dt;
+  fwd -= fwd * (c.thr === 0 ? (c.coast ? 0.3 : 0.7) : 0.2) * dt; // a bailed-out car (coast) keeps more of its momentum
   const grip = c.hb ? 1.6 : (c.player ? 9 : 14);
   lat -= lat * Math.min(1, grip * dt);
   if (c.hb) fwd -= fwd * 0.9 * dt;

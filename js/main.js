@@ -23,7 +23,7 @@ function die() {
 function respawn() {
   if (player.inCar) { player.inCar.player = false; player.inCar = null; }
   const sp = gameMode === 'story' ? LOC.home : SPAWN;
-  Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0 });
+  Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0, roll: 0 });
   const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
   clearWanted(); if (heli) heli.leave = true;
   for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
@@ -47,10 +47,46 @@ function startEnter(c) {
 }
 function startExit() {
   const c = player.inCar; if (!c) return;
-  player.seq = { c, type: 'exit', phase: Math.abs(c.speed) > 40 ? 'stop' : 'eopen', t: 0, total: 0 };
+  if (Math.abs(c.speed) > 40) { startBail(c); return; } // bail out: the car keeps rolling, no brake
+  player.seq = { c, type: 'exit', phase: 'eopen', t: 0, total: 0 };
+}
+// ---------- bailing out of a moving car ----------
+function startBail(c) {
+  const sp = hyp(c.vx, c.vy), st = seatLocal(c), seat = l2w(c, st.x, st.y);
+  const sx = Math.sin(c.a), sy = -Math.cos(c.a); // driver-side normal (the car's local -y)
+  const imp = 150 + Math.min(120, sp * 0.15);
+  c.player = false; c.door = 0.6; c.thr = 0; c.brk = 0; c.hb = false; c.coast = true; c.braking = false;
+  player.inCar = null; player.hidden = false; player.under = false;
+  player.x = seat.x + sx * (c.w / 2 + 6); player.y = seat.y + sy * (c.w / 2 + 6);
+  player.vx = c.vx * 0.4 + sx * imp; player.vy = c.vy * 0.4 + sy * imp;
+  player.a = c.a - PI / 2; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
+  player.seq = { c, type: 'bail', phase: 'tumble', t: 0, total: 0, speed: sp, dur: clamp(0.6 + sp / 700, 0.6, 1.2) };
+  SND.door(c.x, c.y); SND.thud(player.x, player.y); cam.shake = Math.max(cam.shake, Math.min(10, 3 + sp / 80));
+  carLabel.t = 0; touchReset();
+}
+function runBail(dt) {
+  const S = player.seq, P = player; S.t += dt; S.total += dt;
+  if (S.c.door > 0) S.c.door = Math.max(0, S.c.door - dt * 1.5);
+  if (S.phase === 'tumble') {
+    const f = Math.max(0, 1 - 2.6 * dt); P.vx *= f; P.vy *= f;
+    P.x += P.vx * dt; P.y += P.vy * dt;
+    const pu = pushObj(P, 7, false); if (pu[0] || pu[1]) { P.vx *= 0.4; P.vy *= 0.4; }
+    P.roll += P.rollV * dt; P.rollV *= Math.max(0, 1 - 1.4 * dt);
+    P.pose = 'flail'; P.animT += dt; P.moveAmt = 0; P.running = false;
+    if (Math.random() < 0.35 && hyp(P.vx, P.vy) > 60) addP({ t: 'dust', x: P.x, y: P.y, vx: -P.vx * 0.1, vy: -P.vy * 0.1, life: 0.5, max: 0.5, s: 3 });
+    if (S.t >= S.dur) {
+      S.phase = 'recover'; S.t = 0; S.roll0 = wrapA(P.roll); SND.thud(P.x, P.y);
+      if (S.speed > 120) playerDamage(lerp(5, 15, clamp((S.speed - 120) / 400, 0, 1))); // landing hurts at speed
+    }
+  } else { // recover: roll back upright, short lockout
+    const k = clamp(S.t / 0.3, 0, 1); P.roll = S.roll0 * (1 - ease(k)); P.pose = 'cower'; P.moveAmt = 0;
+    P.vx *= Math.max(0, 1 - 10 * dt); P.vy *= Math.max(0, 1 - 10 * dt); P.x += P.vx * dt; P.y += P.vy * dt; pushObj(P, 7, false);
+    if (S.t >= 0.3) { P.roll = 0; P.pose = null; P.vx = P.vy = 0; player.seq = null; }
+  }
 }
 function setPlayerAt(c, lx, ly) { const p = l2w(c, lx, ly); player.x = p.x; player.y = p.y; }
 function runSeq(dt) {
+  if (player.seq.type === 'bail') { runBail(dt); return; }
   const S = player.seq, c = S.c; S.t += dt; S.total += dt;
   player.pose = null; player.running = false;
   const dl = doorLocal(c), st = seatLocal(c);
@@ -302,7 +338,10 @@ function update(dt) {
     if (c.sleep) { if (hyp(c.vx, c.vy) > 1) c.sleep = false; else continue; }
     carPhys(c, dt); carWorld(c); updateCarFx(c, dt);
     if (c.parked && !c.player && !c.driver && hyp(c.vx, c.vy) < 2 && !c.burning) { c.vx = c.vy = 0; c.sleep = !c.wreck; }
-    if (!c.driver && !c.player && !c.ai) { c.brk = 0.5; c.thr = 0; }
+    if (!c.driver && !c.player && !c.ai) { // driverless: a bailed-out car rolls on with no brake until it slows down
+      if (c.coast && hyp(c.vx, c.vy) < 25) c.coast = false;
+      c.brk = c.coast ? 0 : 0.5; c.thr = 0; if (c.coast) c.steer *= Math.max(0, 1 - 2 * dt);
+    }
   }
   carCar(); carPeds();
   for (const p of peds) updatePed(p, dt);
@@ -376,7 +415,7 @@ function resetWorld() {
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
-  Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: -1, wpn: 0, owned: [false, false, false, false], hurtFlash: 0, sinceHurt: 99, punchT: 0 });
+  Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: -1, wpn: 0, owned: [false, false, false, false], hurtFlash: 0, sinceHurt: 99, punchT: 0, roll: 0 });
   player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
   wheel.open = false; wastedT = 0; timeScale = 1; carLabel.t = 0;
 }

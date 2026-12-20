@@ -76,3 +76,25 @@ carrying out the master implementation prompt. Newest entries are appended at th
   the ground. Respawn only tops up a magazine for guns actually owned.
 - **Free roam**: `owned` all false, ammo all zero, `cur = -1`, money 250 (pv.free loading comes in
   Phase 4).
+
+## Phase 2 — Jump out of moving cars
+
+- **Threshold**: exit input (F/E, or the touch EXIT button — Q4 single tap) at `|speed| > 40` runs the
+  bail-out; at 40 or below the existing gentle `eopen → eout → eclose` exit runs. The old `'stop'`
+  phase (brake to a halt, then exit) is no longer reachable; it is left in `runSeq` untouched.
+- **Bail is a separate small state machine** (`startBail` / `runBail` in main.js) that `runSeq`
+  hands off to first, so the generic `c.thr = 0; c.brk = 1` at the top of `runSeq` never touches the
+  car. Phases: `tumble` (0.6–1.2 s, scaled by speed) then `recover` (0.3 s lockout).
+  - Ejection: out of the driver door (the car's local −y side), velocity = car velocity × 0.4 +
+    150–270 sideways, friction-decayed, with building/solid collision. Spin via a new `player.roll`
+    that `drawPed` adds to the facing angle; arms use the existing `'flail'` pose; dust puffs while
+    sliding. Recover lerps `roll` back to 0 in a crouch.
+  - Landing damage when the exit speed was above 120: 5–15, through `playerDamage` (armor absorbs part).
+- **The car keeps rolling.** Driverless, player-less, AI-less cars used to get `brk = 0.5` every frame;
+  a bailed car is flagged `coast` and gets `brk = 0` and no throttle until it drops below 25, with its
+  steering easing to straight. Its no-throttle drag is also lowered from 0.7/s to 0.3/s while coasting
+  so it visibly runs on (default cars keep 0.7/s).
+- **Intended, not a bug:** once the tumble ends the player can be run over by their own still-rolling
+  car through `hitPedByCar`. During the tumble itself the player is in a sequence, so (as during
+  hijacks) cars and bullets skip them for that ~1 s.
+- `player.roll` is reset by respawn, world reset and story retry.
