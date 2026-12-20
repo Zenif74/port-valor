@@ -76,6 +76,7 @@ function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
 // ---------- game flow ----------
 function startGame(mode, idx) {
   initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
+  SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     STORY.end(); money = 250; moneyShown = money; player.owned = [true, true, true, true];
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
@@ -88,6 +89,7 @@ function openPause() {
 }
 function closePause() { if (!paused) return; paused = false; audioPause(false); hideUI(); last = performance.now(); }
 function quitToTitle() {
+  flushSave();
   if (gameMode === 'story' && !STORY.M) STORY.persist();
   STORY.end(); resetWorld(); started = false; paused = false; gameMode = null; audioPause(false);
   cam.x = SPAWN.x - 300; cam.y = SPAWN.y - 200; populate(cam.x, cam.y);

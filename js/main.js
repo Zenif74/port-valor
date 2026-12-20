@@ -387,6 +387,22 @@ function menuTick(dt) {
   listener.x = cam.x; listener.y = cam.y;
 }
 
+// ---------- debounced save ----------
+// money changes are written 2.5 s after they settle, and flushed when the page is hidden or closed
+const SAVE = { t: 0, last: null };
+function saveTick(dt) {
+  if (!started || player.dead) return;
+  if (SAVE.last === null) SAVE.last = money;
+  if (money !== SAVE.last) { SAVE.last = money; SAVE.t = 2.5; }
+  if (SAVE.t > 0) { SAVE.t -= dt; if (SAVE.t <= 0) flushSave(); }
+}
+function flushSave() {
+  SAVE.t = 0; if (!started) return;
+  if (gameMode === 'story' && STORY.save) { STORY.save.money = money; STORY.store(); }
+}
+addEventListener('pagehide', flushSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+
 // ---------- loop ----------
 let last = performance.now(), renderedPaused = false;
 function frame(now) {
@@ -397,7 +413,7 @@ function frame(now) {
     timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
     update(rdt * timeScale); render(); renderedPaused = false;
   } else if (!renderedPaused) { render(); renderedPaused = true; }
-  audioUpdate(rdt);
+  audioUpdate(rdt); saveTick(rdt);
   mouse.clicked = false; for (const k in keysPressed) delete keysPressed[k];
   requestAnimationFrame(frame);
 }
@@ -406,6 +422,12 @@ addEventListener('keydown', e => { if (e.code === 'Tab' && started && !paused &&
 // ---------- init ----------
 genWorld();
 renderMinimap();
+// world checksum: identical on every load now that generation only uses the seeded stream
+const WORLD_SUM = (() => {
+  let bs = 0, ts = 0, ps = 0; for (const b of buildings) bs += b.x * 3 + b.y * 7 + b.w + b.h + b.H; for (const t of trees) ts += t.x + t.y; for (const q of props) ps += q.x + q.y;
+  return { buildings: buildings.length, trees: trees.length, props: props.length, spots: parkSpots.length, bsum: Math.round(bs), tsum: Math.round(ts), psum: Math.round(ps) };
+})();
+console.log('[world] ' + JSON.stringify(WORLD_SUM));
 spawnParked();
 cam.x = SPAWN.x - 300; cam.y = MENU_Y; cam.zoom = 0.95;
 populate(cam.x, cam.y);

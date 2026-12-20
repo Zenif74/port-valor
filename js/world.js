@@ -198,7 +198,7 @@ function genSuburb(b) {
         const pw = sr(40, 54), ph = sr(22, 28); pool = { x: sr(lx + 10, lx + lw - 10 - pw), y: sr(by0 + 4, by1 - 4 - ph), w: pw, h: ph };
         b.g.push({ t: 'pool', ...pool });
       } else if (seedR() < 0.5 && by1 - by0 > 30) b.g.push({ t: 'patio', x: hx + 8, y: top ? by0 : by1 - 22, w: Math.min(50, hw - 16), h: 22 });
-      const nt = ri(0, 2);
+      const nt = Math.floor(sr(0, 3)); // seeded: Math.random here used to desync the whole world stream
       for (let q = 0; q < nt; q++) {
         const tx = sr(lx + 14, lx + lw - 14), ty = sr(by0 + 10, by1 - 10);
         if (pool && tx > pool.x - 18 && tx < pool.x + pool.w + 18 && ty > pool.y - 18 && ty < pool.y + pool.h + 18) continue;
@@ -397,7 +397,7 @@ function drawProp(g, p) {
 // ---------- ground chunks ----------
 const CH = 1024, CM = 2; const chunkCache = new Map(); let chunkBuilds = 0;
 function renderChunk(ci, cj) {
-  const S = Q.chunkS, c = mkCanvas(Math.ceil((CH + CM * 2) * S), Math.ceil((CH + CM * 2) * S)), g = c.getContext('2d');
+  const S = Q.chunkS, c = watchCanvas(mkCanvas(Math.ceil((CH + CM * 2) * S), Math.ceil((CH + CM * 2) * S))), g = c.getContext('2d');
   const ox = ci * CH - CM, oy = cj * CH - CM, x1 = ox + CH + CM * 2, y1 = oy + CH + CM * 2;
   g.scale(S, S); g.translate(-ox, -oy);
   const P = {}; for (const k in TEX) P[k] = g.createPattern(TEX[k], 'repeat');
@@ -465,6 +465,7 @@ function drawGroundChunks(vx0, vy0, vx1, vy1) {
   const ci0 = Math.floor(vx0 / CH), ci1 = Math.floor(vx1 / CH), cj0 = Math.floor(vy0 / CH), cj1 = Math.floor(vy1 / CH);
   for (let ci = ci0; ci <= ci1; ci++) for (let cj = cj0; cj <= cj1; cj++) {
     const k = ci + ',' + cj; let e = chunkCache.get(k);
+    if (e && e.cv._lost) { chunkCache.delete(k); e = null; } // backing store discarded: rebuild
     if (!e) { if (chunkBuilds < Q.chunkBudget) { e = { cv: renderChunk(ci, cj), used: 0 }; chunkCache.set(k, e); chunkBuilds++; } else { ctx.fillStyle = '#3a3c40'; ctx.fillRect(ci * CH, cj * CH, CH, CH); continue; } }
     e.used = frameNo; ctx.drawImage(e.cv, ci * CH - CM, cj * CH - CM, CH + CM * 2, CH + CM * 2);
   }
@@ -639,7 +640,7 @@ function pedCanCross(acrossVertical) { const t = lightT % CYC; return acrossVert
 // ---------- minimap prerender ----------
 const MMS = 0.075; let MM = null;
 function renderMinimap() {
-  MM = mkCanvas(WW * MMS, WH * MMS); const g = MM.getContext('2d'); g.scale(MMS, MMS);
+  MM = watchCanvas(mkCanvas(WW * MMS, WH * MMS)); const g = MM.getContext('2d'); g.scale(MMS, MMS);
   g.fillStyle = '#2f5f7e'; g.fillRect(0, 0, WW, WH); g.fillStyle = '#4f6347'; g.fillRect(0, 0, WW, WH);
   const dc = ['#4d5056', '#5a5650', '#4f6a45'];
   for (const b of blocks) {
@@ -656,3 +657,4 @@ function renderMinimap() {
   for (const x of XS) g.fillRect(x - HR, YS[0] - HR, RW, YS[NY - 1] - YS[0] + RW);
   for (const y of YS) g.fillRect(XS[0] - HR, y - HR, XS[NX - 1] - XS[0] + RW, RW);
 }
+onGfxCache(() => { chunkCache.clear(); renderMinimap(); });

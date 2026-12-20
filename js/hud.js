@@ -57,6 +57,7 @@ function outlined(text, x, y, size, fill, align, stroke) {
 
 // ---------- minimap ----------
 function drawMinimap() {
+  if (!MM || MM._lost) renderMinimap();
   const R = mmR(), cx = 22 + R, cy = 22 + R, f = player.inCar || player;
   ctx.save();
   ctx.fillStyle = 'rgba(0,0,0,.55)'; circ(ctx, cx, cy, R + 7); ctx.fill();

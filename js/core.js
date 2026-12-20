@@ -89,7 +89,9 @@ function noiseTex(size, base, amt, extra) {
   }
   g.putImageData(id, 0, 0); if (extra) extra(g, size); return c;
 }
-const TEX = {};
+const TEX = {}, PAT = {};
+// textures are rebuildable so a lost canvas backing store (iOS memory pressure) can be recreated
+function buildTextures() {
 TEX.asphalt = noiseTex(128, '#3a3c40', 14, (g, s) => {
   for (let i = 0; i < 90; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(0,0,0,.10)' : 'rgba(255,255,255,.05)'; g.fillRect(Math.random() * s, Math.random() * s, 1 + Math.random() * 2, 1 + Math.random() * 2); }
 });
@@ -122,11 +124,14 @@ TEX.water = noiseTex(128, '#255a78', 8, (g, s) => {
 TEX.gravel = noiseTex(64, '#8f9091', 34);
 TEX.tar = noiseTex(64, '#4b4946', 20);
 TEX.wood = noiseTex(64, '#7a5a3a', 18, (g, s) => { g.strokeStyle = 'rgba(0,0,0,.25)'; for (let k = 0; k < s; k += 8) line(g, 0, k + .5, s, k + .5); });
-const PAT = {}; for (const k of ['gravel', 'tar']) PAT[k] = ctx.createPattern(TEX[k], 'repeat');
+for (const k of ['gravel', 'tar']) PAT[k] = ctx.createPattern(TEX[k], 'repeat');
+}
+buildTextures();
 
 // ---------- tree sprites ----------
 const TREE_SPR = [];
-(function () {
+function buildTreeSprites() {
+  TREE_SPR.length = 0;
   const hues = [[105, 42], [95, 46], [118, 38], [88, 50], [125, 34], [100, 40], [80, 52], [30, 62]];
   for (let v = 0; v < hues.length; v++) {
     const R = 28, sz = R * 2 + 12, c = mkCanvas(sz, sz), g = c.getContext('2d'), cx = sz / 2;
@@ -136,19 +141,24 @@ const TREE_SPR = [];
     for (let k = 0; k < 34; k++) { const a = Math.random() * TAU, d = Math.random() * R * 0.6, r = R * rand(0.08, 0.17); g.fillStyle = `hsla(${h + 8},${s + 6}%,${rand(36, 46)}%,.85)`; circ(g, cx + Math.cos(a) * d - R * 0.22, cx + Math.sin(a) * d - R * 0.22, r); g.fill(); }
     TREE_SPR.push(c);
   }
-})();
-const TREE_SHADOW = (() => {
+}
+buildTreeSprites();
+let TREE_SHADOW = null;
+function buildTreeShadow() {
   const c = mkCanvas(80, 80), g = c.getContext('2d');
   const gr = g.createRadialGradient(40, 40, 6, 40, 40, 38); gr.addColorStop(0, 'rgba(0,0,0,.42)'); gr.addColorStop(.7, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 80, 80); return c;
-})();
+  g.fillStyle = gr; g.fillRect(0, 0, 80, 80); TREE_SHADOW = c;
+}
+buildTreeShadow();
 
 // ---------- glow sprites (cheaper than per-frame gradients on mobile GPUs) ----------
 function radSprite(size, stops) {
   const c = mkCanvas(size, size), g = c.getContext('2d'), r = size / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
   for (const st of stops) gr.addColorStop(st[0], st[1]); g.fillStyle = gr; g.fillRect(0, 0, size, size); return c;
 }
-const SPR = {
+const SPR = {};
+function buildGlowSprites() {
+Object.assign(SPR, {
   fire: radSprite(64, [[0, 'rgba(255,230,140,.9)'], [0.4, 'rgba(255,120,30,.6)'], [1, 'rgba(120,20,0,0)']]),
   scorch: radSprite(96, [[0, 'rgba(10,8,6,.85)'], [1, 'rgba(10,8,6,0)']]),
   red: radSprite(96, [[0, 'rgba(255,40,40,.35)'], [1, 'rgba(255,40,40,0)']]),
@@ -161,7 +171,23 @@ const SPR = {
     g.fillStyle = gr; g.beginPath(); g.moveTo(s * 1.6, 0); g.lineTo(s * 0.3, s * 0.45); g.lineTo(0, s); g.lineTo(-s * 0.3, s * 0.3); g.lineTo(-s * 0.6, 0); g.lineTo(-s * 0.3, -s * 0.3); g.lineTo(0, -s); g.lineTo(s * 0.3, -s * 0.45); g.closePath(); g.fill();
     return c;
   })(),
-};
+});
+}
+buildGlowSprites();
+
+// ---------- canvas context loss ----------
+// iOS can discard canvas backing stores under memory pressure. Every cached canvas is either rebuilt on demand
+// (chunks, maps, menus) or regenerated here when the main context comes back.
+const GFX = { lost: false, nLost: 0, nRestored: 0, caches: [] };
+function watchCanvas(c) { c.addEventListener('contextlost', () => { c._lost = true; GFX.nLost++; }); return c; }
+function onGfxCache(fn) { GFX.caches.push(fn); }
+cv.addEventListener('contextlost', e => { e.preventDefault(); GFX.lost = true; GFX.nLost++; });
+cv.addEventListener('contextrestored', () => {
+  GFX.lost = false; GFX.nRestored++;
+  buildTextures(); buildTreeSprites(); buildTreeShadow(); buildGlowSprites();
+  for (const fn of GFX.caches) { try { fn(); } catch (e) { /* keep going: other caches still need rebuilding */ } }
+  resize();
+});
 
 // ---------- input ----------
 const keys = {}, keysPressed = {};
