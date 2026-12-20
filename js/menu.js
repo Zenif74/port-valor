@@ -15,7 +15,7 @@ function renderNav() {
   $('nav').innerHTML = navItems().map(([k, t]) => `<button data-k="${k}" class="${UI.panel === k ? 'sel' : ''}">${t}</button>`).join('');
   $('ui').classList.toggle('pause', UI.ctx === 'pause');
   $('logo').innerHTML = UI.ctx === 'pause' ? 'PAUSED' : 'PORT <span>VALOR</span>';
-  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : 'Downtown · Uptown · Suburbs';
+  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : 'Downtown · Uptown · Suburbs · Coast';
 }
 function setPanel(k) {
   UI.panel = k; UI.confirm = false; const P = $('panel');
