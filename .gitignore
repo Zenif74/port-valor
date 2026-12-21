@@ -1,3 +1,4 @@
 site/
 deploy.sh
 .wrangler/
+shots/pass2/reg-*

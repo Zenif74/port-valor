@@ -253,7 +253,7 @@ function updatePlayer(dt) {
       if (c.tRev) { c.thr = -Math.min(1, TM.mag * 1.2); ts = clamp(-wrapA(TM.a - c.a - PI) * 2.2, -1, 1); }
       else { c.thr = Math.abs(da) > 2 && c.speed > 60 ? -1 : Math.min(1, TM.mag * 1.15); ts = clamp(da * 2.2, -1, 1); }
     }
-    c.steer = lerp(c.steer, ts, Math.min(1, dt * (ts ? 6 : 10)));
+    c.steer = lerp(c.steer, ts, Math.min(1, dt * (ts ? HANDLING.player.steerIn : HANDLING.player.steerOut)));
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
     c.braking = (dn && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;

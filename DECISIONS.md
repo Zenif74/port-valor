@@ -305,3 +305,76 @@ Everything was verified in desktop Chromium through Playwright only. Not verifie
 - How to play mentions that free roam keeps its own cash and guns.
 - AUDIT.md gained a "Status after phases 0–7" section at the top; its numbered sections still describe
   the baseline (c1c41fc) they audited.
+
+---
+
+# Pass 2 — Feel, city life and audio (started 2026-12-20)
+
+Plan approved by Dominic on 2026-12-20 with the recommended defaults for D1–D11, including the desktop
+"aim held" definition (right mouse button held, or the left button while firing). Plan doc:
+https://claude.ai/artifact/QUYhP6Mja6zJnfPS5G5XmW. Phases 3 and 5 were split up front (3a/3b, 5/5.5).
+
+Measurement method for every phase below (scripts in `tests/`, run against `python3 -m http.server 8765`,
+desktop Chromium via Playwright at 1024×768, deviceScaleFactor 1):
+
+- **Startup:** navigation start → first animation frame with the title menu's buttons in the DOM
+  (median of 5 fresh loads), and first gesture → sound bank ready (`initAudio()` → `AUD.ready`, median
+  of 5). Budget: each within +25% of the Phase 0 baseline.
+- **Frame time:** JS ms per `frame()` call (update + render + audio + save), Low preset, six fixed spots
+  per district (the spots Phases 3 and 7 of pass 1 used), 0.9 s settle + 1.5 s sample each. Desktop
+  numbers: they show relative cost only, not iPad fps.
+- **Voices:** SFX pool = `AUD.voices`; music voices counted from what the step sequencer schedules.
+  Stress test = 3 stars with three cruisers + an explosion + ~30 rounds of mixed gunfire, impacts and
+  crashes within 150 units, sampled for 2.6 s.
+- `tests/regression.js`: the eight end-to-end flows of Phase 7.5, runnable at any time.
+- `tests/determinism.js`: seeds `Math.random` before the game scripts, keeps the rAF loop from running
+  and steps `update(1/60)` through a scripted walk, drive (throttle, turn, handbrake, brake, reverse)
+  and wall crash; prints hashes of every car, ped, the player and the camera. Used to prove refactors
+  change nothing.
+
+## Pass 2, Phase 0 — Baseline and constants scaffold
+
+**Files:** `js/cars.js`, `js/main.js`, `js/audio.js`; new `tests/lib.js`, `tests/measure.js`,
+`tests/regression.js`, `tests/determinism.js`. Playwright is found via `PV_PLAYWRIGHT`, then
+`require('playwright')`, then the cached npx copy on this machine.
+
+**Constants.** `HANDLING` in cars.js holds every car-physics value, as `HANDLING.player` and
+`HANDLING.ai` built from a shared `HANDLING_BASE` (D1: split from the start so player tuning cannot
+move the lane AI). `carPhys`, `carWorld` and `carCar` read `hset(c)`; car-car impulses average the two
+cars' sets. The keyboard steering smoothing in main.js moved to `HANDLING.player.steerIn/steerOut`.
+`AUDIO` in audio.js holds the compressor, music filters and echo, reverb return, the `sfx()` distance,
+lowpass, delay, pan and reverb-send curves, and the bus fade times. No `carPhys`/`sfx()` signature
+changed.
+
+**Same behaviour:** `tests/determinism.js` prints identical hashes before and after
+(`walk 1221722283`, `drive -521583957` ending at 4477,3176 heading 5.574, `crash 149884046` with the
+car at 62 → 51 hp). Audio values are copied one for one (checked by reading; no audible test possible).
+
+**Baseline numbers (Low, desktop Chromium), two runs before the change and one after:**
+
+| | before (run 1 / run 2) | after |
+|---|---|---|
+| Load → menu interactive, median ms | 503 / 427 | 476 |
+| Gesture → bank ready, median ms | 452 / 468 | 450 |
+| Downtown mean / p95 ms | 1.17/1.62, 1.17/1.60 | 1.20/1.58 |
+| Uptown | 0.92/1.22, 0.95/1.25 | 0.96/1.27 |
+| Suburbs | 1.00/1.38, 1.03/1.42 | 1.03/1.40 |
+| Coast | 0.76/1.00, 0.80/1.05 | 0.76/0.97 |
+| Counts (spawn area) | 238 parked, 250 cars, 30–32 active, 21–23 peds | same |
+| Voices idle on foot (SFX / music) | 1 / 0 | 1 / 0 |
+| Voices, radio on in a car | ~0 / 16 | 0 / 16 |
+| Voices, stress test peak (SFX / music / total) | 23 / 18 / 37, 21 / 18 / 37 | 21 / 18 / 36 |
+
+Findings from the baseline that later phases address:
+- **SFX passes its cap.** `Q.voices` is 18 on Low but the stress test peaks at 21–23 SFX voices,
+  because `force: true` sounds (UI, the player's own shots, explosions) bypass the cap. Total with the
+  radio reaches 36–37 because music voices are not counted at all. D11 (Phase 5) gives music its own
+  pool of ≤10 and makes a forced SFX steal the oldest unforced voice instead of adding one.
+- The startup budget is therefore ≤ ~590 ms to menu and ≤ ~570 ms to bank ready (+25% of the
+  before-run medians, 465 and 460).
+
+**Regression flows at Phase 0:** 7 of 8 pass. Flow 6 (three stations, pursuit track, resume) fails as
+expected: the game has two stations and no pursuit track until Phase 5. Two test-script timing bugs
+were fixed on the way (the 0.25 s weapon draw delay; cash being auto-collected before the check).
+
+**iPad-unverified:** nothing in this phase changes behaviour.

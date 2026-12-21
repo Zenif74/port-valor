@@ -1,0 +1,62 @@
+'use strict';
+// Shared helpers for the Port Valor Playwright checks (desktop Chromium, 1024x768).
+// Run from the repo root with the static server up:  python3 -m http.server 8765
+// Playwright: set PV_PLAYWRIGHT to a playwright package path if it is not resolvable by require('playwright').
+const path = require('path');
+function loadPW() {
+  const tries = [process.env.PV_PLAYWRIGHT, 'playwright', '/home/zenif74/.npm/_npx/e41f203b7505f1fb/node_modules/playwright'].filter(Boolean);
+  for (const t of tries) { try { return require(t); } catch (e) { /* next */ } }
+  throw new Error('Playwright not found: set PV_PLAYWRIGHT=/path/to/node_modules/playwright');
+}
+const { chromium } = loadPW();
+const BASE = process.env.PV_URL || 'http://localhost:8765/';
+const SHOTS = path.join(__dirname, '..', 'shots', 'pass2');
+
+// open the game; o.init = init script, o.touch = touch emulation, o.wait = ms after load
+async function open(o = {}) {
+  const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const ctx = await b.newContext({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1, hasTouch: !!o.touch });
+  // time to menu: DOMContentLoaded fires after all 11 scripts ran; the next animation frame is the first frame drawn with the menu up
+  await ctx.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const chk = () => { if (document.querySelector('#nav button')) requestAnimationFrame(() => { window.__tMenu = performance.now(); }); else requestAnimationFrame(chk); };
+      chk();
+    });
+  });
+  if (o.init) await ctx.addInitScript(o.init);
+  const p = await ctx.newPage(); const errs = [], logs = [];
+  p.on('pageerror', e => errs.push(String(e)));
+  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); logs.push(m.text()); });
+  await p.goto(BASE + (o.q || ''));
+  await p.waitForFunction(() => window.__tMenu > 0, null, { timeout: 20000 });
+  await p.waitForTimeout(o.wait || 800);
+  return { b, ctx, p, errs, logs };
+}
+const gfx = g => `if (!sessionStorage.__gfx) { const s = JSON.parse(localStorage.getItem('pv.settings') || '{}'); s.gfx = '${g}'; localStorage.setItem('pv.settings', JSON.stringify(s)); sessionStorage.__gfx = 1; }`;
+async function free(p) { await p.evaluate(() => startGame('free')); await p.waitForTimeout(800); }
+// teleport the player (or their car) and repopulate around it
+async function tp(p, x, y) { await p.evaluate(([x, y]) => { const f = player.inCar || player; f.x = x; f.y = y; cam.x = x; cam.y = y; populate(x, y); }, [x, y]); await p.waitForTimeout(900); }
+// JS ms per frame: wraps the global frame() so every call (update + render + audio + save) is timed
+async function timeFrames(p) { await p.evaluate(() => { if (window.__ft) return; window.__ft = []; const of = window.frame; window.frame = function (n) { const t = performance.now(); of(n); window.__ft.push(performance.now() - t); }; }); }
+async function frameStats(p, ms) {
+  await p.evaluate(() => { window.__ft.length = 0; }); await p.waitForTimeout(ms);
+  return p.evaluate(() => { const a = window.__ft.slice().sort((x, y) => x - y); return { mean: a.reduce((s, v) => s + v, 0) / a.length, p95: a[Math.floor(a.length * 0.95)], n: a.length }; });
+}
+// six fixed spots per district, the same spots DECISIONS.md used for phases 3 and 7
+const SPOTS = { downtown: [[2, 4], [4, 5], [6, 7], [8, 6], [3, 8], [9, 9]], uptown: [[1, 0], [3, 1], [5, 2], [7, 0], [9, 2], [10, 1]], suburbs: [[1, 10], [3, 11], [5, 12], [7, 10], [9, 13], [2, 13]], coast: [[0, 1], [0, 3], [0, 6], [0, 9], [0, 12], [0, 13]] };
+async function districtFrames(p, settle = 900, ms = 1500) {
+  await timeFrames(p); const res = {};
+  for (const k in SPOTS) {
+    let s = 0, s95 = 0;
+    for (const [i, j] of SPOTS[k]) {
+      const [x, y] = await p.evaluate(([i, j, c]) => [c ? XS[0] - 380 : XS[i] + PO, YS[j] + 20], [i, j, k === 'coast']);
+      await tp(p, x, y); await p.waitForTimeout(settle);
+      const r = await frameStats(p, ms); s += r.mean; s95 += r.p95;
+    }
+    res[k] = { mean: +(s / SPOTS[k].length).toFixed(2), p95: +(s95 / SPOTS[k].length).toFixed(2) };
+  }
+  return res;
+}
+async function shot(p, name) { require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, name + '.png') }); }
+const median = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+module.exports = { chromium, open, gfx, free, tp, timeFrames, frameStats, districtFrames, shot, median, SPOTS, BASE };

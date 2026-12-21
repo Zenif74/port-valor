@@ -7,6 +7,20 @@ let AC = null, muted = false;
 const listener = { x: 0, y: 0, vx: 0, vy: 0 };
 const AUD = { ready: false, bank: {}, voices: 0, bus: null, L: null, pan: false, verbMul: 1, duck: 1, amb: 3, sirPh: 0, fireT: 0, station: 0, inCarPrev: false, paused: false };
 const C_SOUND = 4400; // speed of sound in world units per second (13 units = 1 m)
+// ---- AUDIO: mixer and spatial tuning values (D8). Gains are linear, times in seconds, frequencies in Hz. ----
+const AUDIO = {
+  comp: { threshold: -15, knee: 12, ratio: 4, attack: 0.003, release: 0.25 }, // master bus compressor (dB, ratio, s)
+  musicHP: 20, musicLP: 18000,       // music bus band limits; ducking and the radio "static" move these
+  echo: { lp: 2400, fb: 0.38, out: 0.5 }, // music echo: feedback lowpass, feedback gain, return level
+  verbOut: 0.6, verbDecay: 2.6,       // reverb return level; impulse decay exponent (length is Q.verb seconds)
+  sfxRef: 300, sfxRoll: 1.7,          // distance attenuation: att = 1 / (1 + (d / ref) ^ roll)
+  sfxLPStart: 260, sfxLP: [22000, 240, 650, 18000], // beyond LPStart, lowpass = clamp(a / (1 + d / b), min, max)
+  sfxDelayStart: 350,                 // speed-of-sound delay only past this distance (C_SOUND units/s)
+  sfxPan: 0.8, sfxPanPad: 150,        // stereo spread and the half-screen padding it is measured against
+  sfxVerb: 0.22, sfxVerbNear: 0.45, sfxVerbFar: 550, sfxVerbMax: 1.6, // reverb send: verb * (near + min(max, d / far))
+  sfxVary: 0.05, sfxFloor: 0.005,     // default pitch variation; gains below the floor are not played
+  fade: { master: 0.05, sfx: 0.06, ui: 0.05, amb: 0.1, music: 0.15 }, // volume change time constants
+};
 function vol(x, y) { if (x === undefined) return 1; return clamp(1 - hyp(x - listener.x, y - listener.y) / 1700, 0, 1); }
 
 function initAudio() {
@@ -42,21 +56,21 @@ function bufFrom(c, arr) { const b = c.createBuffer(1, arr.length, 44100); b.get
 // ---------- mixer ----------
 function buildBuses() {
   const comp = AC.createDynamicsCompressor();
-  comp.threshold.value = -15; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25;
+  const K = AUDIO.comp; comp.threshold.value = K.threshold; comp.knee.value = K.knee; comp.ratio.value = K.ratio; comp.attack.value = K.attack; comp.release.value = K.release;
   comp.connect(AC.destination);
   const master = AC.createGain(); master.connect(comp);
   const mk = to => { const g = AC.createGain(); g.connect(to); return g; };
   const sfx = mk(master), amb = mk(master), ui = mk(master);
   const music = AC.createGain(), mHP = AC.createBiquadFilter(), mLP = AC.createBiquadFilter();
-  mHP.type = 'highpass'; mHP.frequency.value = 20; mLP.type = 'lowpass'; mLP.frequency.value = 18000;
+  mHP.type = 'highpass'; mHP.frequency.value = AUDIO.musicHP; mLP.type = 'lowpass'; mLP.frequency.value = AUDIO.musicLP;
   music.connect(mHP); mHP.connect(mLP); mLP.connect(master);
   // music echo (dotted eighth)
   const echo = AC.createDelay(1.5), fb = AC.createGain(), eLP = AC.createBiquadFilter(), eOut = AC.createGain();
-  eLP.type = 'lowpass'; eLP.frequency.value = 2400; fb.gain.value = 0.38; eOut.gain.value = 0.5;
+  eLP.type = 'lowpass'; eLP.frequency.value = AUDIO.echo.lp; fb.gain.value = AUDIO.echo.fb; eOut.gain.value = AUDIO.echo.out;
   echo.connect(eLP); eLP.connect(fb); fb.connect(echo); eLP.connect(eOut); eOut.connect(music);
   // reverb: generated impulse, longer on stronger devices
-  const verb = AC.createConvolver(); verb.buffer = impulse(Q.verb, 2.6);
-  const verbIn = AC.createGain(), vOut = AC.createGain(); vOut.gain.value = 0.6;
+  const verb = AC.createConvolver(); verb.buffer = impulse(Q.verb, AUDIO.verbDecay);
+  const verbIn = AC.createGain(), vOut = AC.createGain(); vOut.gain.value = AUDIO.verbOut;
   verbIn.connect(verb); verb.connect(vOut); vOut.connect(master);
   AUD.bus = { master, comp, sfx, amb, ui, music, mHP, mLP, echo, verbIn, vOut };
   applyVolumes();
@@ -72,10 +86,11 @@ function impulse(sec, decay) {
 }
 function applyVolumes() {
   if (!AC || !AUD.bus) return; const B = AUD.bus, t = AC.currentTime, inGame = AUD.paused ? 0 : 1;
-  B.master.gain.setTargetAtTime(muted ? 0 : SET.master, t, 0.05);
-  B.sfx.gain.setTargetAtTime(SET.sfx * inGame, t, 0.06); B.ui.gain.setTargetAtTime(SET.sfx, t, 0.05);
-  B.amb.gain.setTargetAtTime(SET.amb * inGame, t, 0.1);
-  B.music.gain.setTargetAtTime(SET.music * AUD.duck, t, 0.15);
+  const F = AUDIO.fade;
+  B.master.gain.setTargetAtTime(muted ? 0 : SET.master, t, F.master);
+  B.sfx.gain.setTargetAtTime(SET.sfx * inGame, t, F.sfx); B.ui.gain.setTargetAtTime(SET.sfx, t, F.ui);
+  B.amb.gain.setTargetAtTime(SET.amb * inGame, t, F.amb);
+  B.music.gain.setTargetAtTime(SET.music * AUD.duck, t, F.music);
 }
 function setMuted(m) { muted = m; applyVolumes(); }
 function audioPause(p) { AUD.paused = p; applyVolumes(); }
@@ -214,22 +229,22 @@ function sfx(name, x, y, o) {
   if (!AC || !AUD.ready || AC.state !== 'running') return null;
   const b = AUD.bank[name]; if (!b) return null; o = o || {};
   if (AUD.voices >= Q.voices && !o.force) return null;
-  let d = 0, pan = 0, att = 1;
+  let d = 0, pan = 0, att = 1; const A = AUDIO;
   if (x !== undefined) {
     const dx = x - listener.x, dy = y - listener.y; d = hyp(dx, dy);
-    att = 1 / (1 + Math.pow(d / (o.ref || 300), 1.7));
-    pan = clamp(dx / (VW / 2 / Math.max(0.3, cam.zoom) + 150), -1, 1) * 0.8;
+    att = 1 / (1 + Math.pow(d / (o.ref || A.sfxRef), A.sfxRoll));
+    pan = clamp(dx / (VW / 2 / Math.max(0.3, cam.zoom) + A.sfxPanPad), -1, 1) * A.sfxPan;
   }
-  const gain = (o.g === undefined ? 1 : o.g) * att; if (gain < 0.005) return null;
-  const t = AC.currentTime + (o.delay || 0) + (d > 350 ? (d - 350) / C_SOUND : 0);
+  const gain = (o.g === undefined ? 1 : o.g) * att; if (gain < A.sfxFloor) return null;
+  const t = AC.currentTime + (o.delay || 0) + (d > A.sfxDelayStart ? (d - A.sfxDelayStart) / C_SOUND : 0);
   const s = AC.createBufferSource(); s.buffer = b;
-  s.playbackRate.value = (o.rate || 1) * (1 + (o.vary === undefined ? 0.05 : o.vary) * (Math.random() * 2 - 1));
+  s.playbackRate.value = (o.rate || 1) * (1 + (o.vary === undefined ? A.sfxVary : o.vary) * (Math.random() * 2 - 1));
   const g = AC.createGain(); g.gain.value = gain; s.connect(g);
   const nodes = [s, g]; let n = g;
-  if (d > 260) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = clamp(22000 / (1 + d / 240), 650, 18000); n.connect(f); n = f; nodes.push(f); }
+  if (d > A.sfxLPStart) { const f = AC.createBiquadFilter(), L = A.sfxLP; f.type = 'lowpass'; f.frequency.value = clamp(L[0] / (1 + d / L[1]), L[2], L[3]); n.connect(f); n = f; nodes.push(f); }
   if (AUD.pan && Math.abs(pan) > 0.03) { const p = AC.createStereoPanner(); p.pan.value = pan; n.connect(p); n = p; nodes.push(p); }
   n.connect(o.bus || AUD.bus.sfx);
-  const vs = (o.verb === undefined ? 0.22 : o.verb) * (0.45 + Math.min(1.6, d / 550)) * AUD.verbMul;
+  const vs = (o.verb === undefined ? A.sfxVerb : o.verb) * (A.sfxVerbNear + Math.min(A.sfxVerbMax, d / A.sfxVerbFar)) * AUD.verbMul;
   if (vs > 0.01) { const sg = AC.createGain(); sg.gain.value = vs; n.connect(sg); sg.connect(AUD.bus.verbIn); nodes.push(sg); }
   AUD.voices++;
   s.onended = () => { AUD.voices--; for (const k of nodes) { try { k.disconnect(); } catch (e) { /* already gone */ } } };
