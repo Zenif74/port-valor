@@ -47,7 +47,7 @@ function settingsPanel() {
   <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
   <p class="note" id="gNote">${gNote}</p>
   <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}</div>
-  <div class="row"><span>Frame counter</span>${seg('fps', [[false, 'Off'], [true, 'On']])}</div>
+  <div class="row"><span>Frame counter</span>${seg('fps', [[false, 'Off'], [true, 'FPS'], ['debug', 'Debug']])}</div>
   <div class="row"><span>Master volume</span>${range('master', 0, 1, 0.05)}</div>
   <div class="row"><span>Effects</span>${range('sfx', 0, 1, 0.05)}</div>
   <div class="row"><span>Music and radio</span>${range('music', 0, 1, 0.05)}</div>
@@ -69,7 +69,7 @@ function helpPanel() {
   <dt>II</dt><dd>Pause, next to the minimap.</dd></dl></div>
   <div><h3>Keyboard and mouse</h3><dl>
   <dt>W A S D</dt><dd>Walk or drive. Shift sprints, Space is the handbrake.</dd>
-  <dt>Mouse</dt><dd>Aim and shoot, drive-bys too.</dd>
+  <dt>Mouse</dt><dd>Hold the right button to aim, click to shoot or punch. Aiming slows you to a walk. Drive-bys aim with the mouse.</dd>
   <dt>F or E</dt><dd>Enter, hijack or get out. Press it at speed to bail out of a moving car.</dd>
   <dt>Click the minimap</dt><dd>Full map: click to set a waypoint, drag to pan, scroll to zoom.</dd>
   <dt>F at a gun store</dt><dd>Walk up to the door and press F to buy guns and ammo.</dd>

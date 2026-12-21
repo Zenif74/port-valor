@@ -206,7 +206,7 @@ function handleShooting(dt) {
   if (player.cur < 0) { // fists: melee swing on foot, nothing from inside a car
     const want = (touchOn() && TC.fire) || mouse.down || mouse.clicked;
     if (player.inCar || !want || player.fireCool > 0) return;
-    player.fireCool = FISTS.rate; player.punchT = 0.25; meleeHit(player);
+    player.fireCool = FISTS.rate; player.punchT = 0.25; player.aimT = HANDLING.foot.aimHold; if (!touchOn() && !player.inCar) player.a = Math.atan2(mouse.wy - player.y, mouse.wx - player.x); meleeHit(player);
     return;
   }
   const w = WEAP[player.cur], am = player.ammo[player.cur];
@@ -215,6 +215,7 @@ function handleShooting(dt) {
   if (!want || player.fireCool > 0 || player.reloadT > 0 || !player.owned[player.cur]) return;
   if (am.mag <= 0) { if (am.res > 0) startReload(); else if (mouse.clicked || tf) { SND.click(); player.fireCool = 0.4; } return; }
   am.mag--; player.fireCool = w.rate + (tf && !w.auto ? 0.16 : 0);
+  player.aimT = HANDLING.foot.aimHold; if (!touchOn() && !player.inCar) player.a = Math.atan2(mouse.wy - player.y, mouse.wx - player.x);
   let ox, oy, ang;
   if (player.inCar) { const c = player.inCar; ang = Math.atan2(mouse.wy - c.y, mouse.wx - c.x); ox = c.x + Math.cos(ang) * (c.w / 2 + 8); oy = c.y + Math.sin(ang) * (c.w / 2 + 8); }
   else { ang = player.a; ox = player.x + Math.cos(ang) * w.len - Math.sin(ang) * 1; oy = player.y + Math.sin(ang) * w.len + Math.cos(ang) * 1; }
@@ -228,8 +229,14 @@ function handleShooting(dt) {
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
   if (am.mag === 0 && am.res > 0) startReload();
 }
+// "aim held" (pass 2): desktop = right mouse button held, or the left button while firing, or just after a shot;
+// touch = the aim stick past its 0.18 dead zone. Peds react to a gun aimed at them only while this is true.
+function aimHeld() {
+  if (touchOn()) return !!(TC.aim.on && TC.aim.mag > 0.18);
+  return !!(mouse.aim || mouse.down || player.aimT > 0);
+}
 function updatePlayer(dt) {
-  const P = player;
+  const P = player; if (P.aimT > 0) P.aimT -= dt;
   if (P.dead) { wastedT += dt; if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
   P.sinceHurt += dt; if (P.hurtFlash > 0) P.hurtFlash = Math.max(0, P.hurtFlash - dt * 1.5);
   if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
@@ -253,7 +260,7 @@ function updatePlayer(dt) {
       if (c.tRev) { c.thr = -Math.min(1, TM.mag * 1.2); ts = clamp(-wrapA(TM.a - c.a - PI) * 2.2, -1, 1); }
       else { c.thr = Math.abs(da) > 2 && c.speed > 60 ? -1 : Math.min(1, TM.mag * 1.15); ts = clamp(da * 2.2, -1, 1); }
     }
-    c.steer = lerp(c.steer, ts, Math.min(1, dt * (ts ? HANDLING.player.steerIn : HANDLING.player.steerOut)));
+    steerInput(c, ts, dt);
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
     c.braking = (dn && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;
@@ -267,16 +274,20 @@ function updatePlayer(dt) {
   let mx = 0, my = 0;
   if (keys.KeyW || keys.ArrowUp) my -= 1; if (keys.KeyS || keys.ArrowDown) my += 1; if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
   const len = hyp(mx, my); if (len) { mx /= len; my /= len; }
-  let spd = keys.ShiftLeft || keys.ShiftRight ? 168 : 96;
-  if (T && TM.on && TM.mag > 0.12) { mx = TM.dx; my = TM.dy; spd = TM.mag > 0.93 || keys.ShiftLeft ? 168 : 96 * Math.min(1, TM.mag / 0.8 + 0.15); }
-  P.vx = lerp(P.vx, mx * spd, Math.min(1, dt * 12)); P.vy = lerp(P.vy, my * spd, Math.min(1, dt * 12));
+  const F = HANDLING.foot, aim = aimHeld(), sprint = (keys.ShiftLeft || keys.ShiftRight) && !aim;
+  let spd = aim ? F.aimWalk : sprint ? F.sprint : F.walk;
+  if (T && TM.on && TM.mag > 0.12) { mx = TM.dx; my = TM.dy; spd = (TM.mag > 0.93 || keys.ShiftLeft) && !aim ? F.sprint : (aim ? F.aimWalk : F.walk) * Math.min(1, TM.mag / 0.8 + 0.15); }
+  const tvx = mx * spd, tvy = my * spd, speeding = tvx * tvx + tvy * tvy > P.vx * P.vx + P.vy * P.vy;
+  const fk = Math.min(1, dt * (speeding ? F.accel : F.decel));
+  P.vx = lerp(P.vx, tvx, fk); P.vy = lerp(P.vy, tvy, fk);
   P.x += P.vx * dt; P.y += P.vy * dt; pushObj(P, 7, false);
   P.running = hyp(P.vx, P.vy) > 120;
   if (T) {
     const a = touchAim(P.x, P.y);
-    if (a !== null) P.a = a; else if (hyp(P.vx, P.vy) > 20) P.a += wrapA(Math.atan2(P.vy, P.vx) - P.a) * Math.min(1, dt * 10);
+    if (a !== null) P.a = a; else if (hyp(P.vx, P.vy) > 20) P.a += wrapA(Math.atan2(P.vy, P.vx) - P.a) * Math.min(1, dt * F.turn);
     mouse.wx = P.x + Math.cos(P.a) * (a !== null ? 160 : 40); mouse.wy = P.y + Math.sin(P.a) * (a !== null ? 160 : 40);
-  } else P.a = Math.atan2(mouse.wy - P.y, mouse.wx - P.x);
+  } else if (aim) P.a = Math.atan2(mouse.wy - P.y, mouse.wx - P.x); // desktop: face the mouse only while aiming (right button) or firing
+  else if (hyp(P.vx, P.vy) > 20) P.a += wrapA(Math.atan2(P.vy, P.vx) - P.a) * Math.min(1, dt * F.turn);
   P.wpn = P.cur;
   if (P.cur < 0) { // fists: normal walking arms, the punch pose only while a swing is out
     if (P.punchT > 0) { P.punchT -= dt; P.pose = 'punch'; P.punch = Math.sin(clamp(1 - P.punchT / 0.25, 0, 1) * PI); } else { P.pose = null; P.punch = 0; }

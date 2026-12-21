@@ -209,7 +209,7 @@ cv.addEventListener('contextrestored', () => {
 
 // ---------- input ----------
 const keys = {}, keysPressed = {};
-const mouse = { x: 0, y: 0, down: false, clicked: false, wx: 0, wy: 0 };
+const mouse = { x: 0, y: 0, down: false, clicked: false, wx: 0, wy: 0, aim: false }; // aim: right button held
 addEventListener('keydown', e => {
   if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!keys[e.code]) keysPressed[e.code] = true;
@@ -217,15 +217,16 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab' && typeof onTabUp === 'function') onTabUp(); });
 addEventListener('mousemove', () => { if (typeof TC !== 'undefined') TC.mouseT = performance.now(); });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; mouse.aim = false; });
 cv.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
 cv.addEventListener('mousedown', e => {
   mouse.x = e.clientX; mouse.y = e.clientY;
+  if (e.button === 2) { mouse.aim = true; return; }
   if (e.button !== 0) return;
   if (typeof onHudClick === 'function' && onHudClick()) return;
   mouse.down = true; mouse.clicked = true;
 });
-addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; });
+addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false; if (e.button === 2) mouse.aim = false; });
 cv.addEventListener('wheel', e => { if (typeof onWheelScroll === 'function') onWheelScroll(Math.sign(e.deltaY)); e.preventDefault(); }, { passive: false });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });

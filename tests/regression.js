@@ -41,6 +41,7 @@ async function flow(n, name, fn) {
     const setup = await p.evaluate(() => {
       const x = XS[5] + 300, y = YS[5] + LANE; player.x = x; player.y = y - 60; cam.x = x; cam.y = y;
       const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 5, nj: 5, dir: 0, wp: [], lights: [], cruise: 0, mode: 'hold', panic: 0 };
+      for (let k = cars.length - 1; k >= 0; k--) { const o = cars[k]; if (o !== c && o.x > x - 40 && o.x < x + 1400 && Math.abs(o.y - y) < 60) { cars.splice(k, 1); const ai = activeCars.indexOf(o); if (ai >= 0) activeCars.splice(ai, 1); } } // clear the lane ahead
       const d = l2w(c, doorLocal(c).x, doorLocal(c).y); player.x = d.x; player.y = d.y - 4; window.__c = c; return c.id;
     });
     await wait(p, 200); await p.keyboard.press('KeyF');

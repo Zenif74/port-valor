@@ -10,7 +10,7 @@ const preset = process.argv[2] || 'low', label = process.argv[3] || 'run';
 async function startup() {
   const menu = [], bank = [];
   for (let k = 0; k < 5; k++) {
-    const { b, p } = await open({ init: gfx(preset), wait: 300 });
+    const { b, p } = await open({ init: gfx(preset), wait: 300, offline: !process.env.PV_NET });
     menu.push(await p.evaluate(() => window.__tMenu));
     bank.push(await p.evaluate(async () => { const t = performance.now(); initAudio(); while (!AUD.ready) await new Promise(r => setTimeout(r, 5)); return performance.now() - t; }));
     await b.close();

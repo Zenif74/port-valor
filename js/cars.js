@@ -159,13 +159,31 @@ const HANDLING_BASE = {
   skidRev: 250,        // throttle-reverse skid above this forward speed
 };
 const HANDLING = {
-  // the player's car: lower grip and a speed-sensitive steering limit
+  // the player's car (pass 2, D1): weighty arcade. v2 = the pass-2 model below; AI stays on the original model.
   player: Object.assign({}, HANDLING_BASE, {
-    grip: 9,           // lateral grip, per s
-    steerMax: 0.78,    // max steer factor at standstill
-    steerFall: 700,    // steer limit halves at this forward speed: sMax = steerMax / (1 + |fwd| / steerFall)
-    steerIn: 6,        // keyboard steer smoothing toward a held direction, per s (main.js)
-    steerOut: 10,      // steer smoothing back to centre, per s (main.js)
+    v2: true,
+    // acceleration: acc = thr * T.acc * launch * (1 - (fwd / (T.max * topMul)) ^ accPow); strong pull off the line, long taper
+    launch: 0.7, topMul: 0.98, accPow: 1.25,
+    brake: 680,        // weaker than the AI's 950: about 0.75 s from top speed to a stop
+    dragThr: 0.05,     // drag with throttle held, per s (low, so the car really reaches its top speed)
+    dragIdle: 0.3,     // engine braking off throttle, per s
+    roll: 22,          // rolling resistance off throttle, units/s^2
+    // turning: yaw rate limit = min(|fwd| / rMin, latAcc / |fwd|, wCap) rad/s, scaled by steer
+    rMin: 46,          // tightest turning radius at low speed, units (a car is ~54 long)
+    latAcc: 620,       // cornering limit, units/s^2: caps yaw rate at speed so the car cannot pivot on the spot
+    wCap: 3.6,         // absolute yaw rate cap, rad/s
+    avResp: 8,         // yaw rate follow speed, per s, divided by sqrt(mass): heavy cars turn in slower
+    grip: 9,           // lateral grip, per s ...
+    gripCap: 950,      // ... but at most this many units/s^2: big slides take time to catch (tyre saturation)
+    // handbrake: rear lets go, the car rotates harder, grip comes back over gripBack seconds after release
+    hbGrip: 1.4, hbYaw: 1.5, hbWCap: 4.2, hbDrag: 0.8, gripBack: 0.65,
+    // collisions: restitution / sqrt(mass), plus a scrape that bleeds speed along the wall
+    wallBounce: 1.18, wallScrape: 1 / 1400, carBounce: 1.2,
+    // input (main.js / steerInput): steer moves toward the stick at a fixed rate, slower at speed, recentres faster
+    steerIn: 5.5,      // steer units per s toward a held direction at rest
+    steerSlow: 650,    // steerIn is scaled by (0.45 + 0.55 / (1 + |fwd| / steerSlow))
+    steerOut: 7,       // steer units per s back to centre or through centre
+    steerMax: 0.78, steerFall: 700, // only used by the original (non-v2) model
   }),
   // traffic, cops and mission cars: lane AI was tuned against these, keep them stable
   ai: Object.assign({}, HANDLING_BASE, {
@@ -174,27 +192,69 @@ const HANDLING = {
     steerFall: 0,      // 0 = no speed falloff
   }),
 };
+// on foot (main.js): speeds in units/s, rates per s
+HANDLING.foot = {
+  walk: 96, sprint: 168, aimWalk: 88, // aiming (RMB, firing, or the touch aim stick) slows you to aimWalk and stops sprinting
+  accel: 10,          // velocity follows the stick this fast when speeding up ...
+  decel: 18,          // ... and this fast when slowing or stopping (quick stop, no ice)
+  turn: 11,           // facing eases toward the walking direction when not aiming
+  aimHold: 0.4,       // after a shot or punch, keep facing the aim point this long
+};
 const hset = c => (c.player ? HANDLING.player : HANDLING.ai);
+// the player's steering input: rate-limited toward ts (-1..1); the original model used an exponential lerp
+function steerInput(c, ts, dt) {
+  const H = HANDLING.player;
+  if (!H.v2) { c.steer = lerp(c.steer, ts, Math.min(1, dt * (ts ? H.steerIn : H.steerOut))); return; }
+  const toward = ts !== 0 && (c.steer === 0 || Math.sign(ts) === Math.sign(c.steer)) && Math.abs(ts) > Math.abs(c.steer);
+  const rate = toward ? H.steerIn * (0.45 + 0.55 / (1 + Math.abs(c.speed) / H.steerSlow)) : H.steerOut;
+  c.steer += clamp(ts - c.steer, -rate * dt, rate * dt);
+}
 function carPhys(c, dt) {
   const T = c.T, H = hset(c); let fx = Math.cos(c.a), fy = Math.sin(c.a);
   let fwd = c.vx * fx + c.vy * fy, lat = c.vx * -fy + c.vy * fx;
   if (c.wreck) { c.thr = 0; c.steer = 0; c.brk = 0.7; }
   let acc = 0;
-  if (c.thr > 0) acc = fwd < -10 ? H.revAcc * c.thr : c.thr * T.acc * (1 - Math.max(0, fwd) / T.max);
-  else if (c.thr < 0) { if (fwd > 10) acc = c.thr * H.revAcc; else acc = c.thr * T.acc * H.revFrac * (1 - Math.max(0, -fwd) / (T.max * H.revMax)); }
-  fwd += acc * dt;
-  if (c.brk > 0) { const d = Math.min(Math.abs(fwd), H.brake * c.brk * dt); fwd -= Math.sign(fwd) * d; }
-  fwd -= fwd * (c.thr === 0 ? (c.coast ? H.dragCoast : H.dragIdle) : H.dragThr) * dt; // a bailed-out car (coast) keeps more of its momentum
-  const grip = c.hb ? H.hbGrip : H.grip;
-  lat -= lat * Math.min(1, grip * dt);
-  if (c.hb) fwd -= fwd * H.hbDrag * dt;
-  const sMax = H.steerFall ? H.steerMax / (1 + Math.abs(fwd) / H.steerFall) : H.steerMax;
-  const tAV = c.steer * sMax * fwd / H.yawDiv * (c.hb ? H.hbYaw : 1);
-  c.av = lerp(c.av, tAV, Math.min(1, H.avResp * dt));
-  c.a += (c.av + c.spin) * dt; c.spin *= Math.max(0, 1 - H.spinDecay * dt);
-  fx = Math.cos(c.a); fy = Math.sin(c.a);
-  c.vx = fx * fwd - fy * lat; c.vy = fy * fwd + fx * lat;
-  c.x += c.vx * dt; c.y += c.vy * dt; c.speed = fwd; c.lat = lat;
+  if (H.v2) { // ---- pass-2 player model ----
+    const vt = T.max * H.topMul, ms = Math.sqrt(T.mass || 1);
+    if (c.thr > 0) acc = fwd < -10 ? H.revAcc * c.thr : c.thr * T.acc * H.launch * Math.max(0, 1 - Math.pow(Math.max(0, fwd) / vt, H.accPow));
+    else if (c.thr < 0) { if (fwd > 10) acc = c.thr * H.revAcc; else acc = c.thr * T.acc * H.revFrac * (1 - Math.max(0, -fwd) / (T.max * H.revMax)); }
+    fwd += acc * dt;
+    if (c.brk > 0) { const d = Math.min(Math.abs(fwd), H.brake * c.brk * dt); fwd -= Math.sign(fwd) * d; }
+    if (c.thr === 0) { fwd -= fwd * (c.coast ? H.dragCoast : H.dragIdle) * dt; if (!c.coast) fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), H.roll * dt); }
+    else fwd -= fwd * H.dragThr * dt;
+    // lateral: handbrake drops grip; after release grip returns over gripBack s; normal grip saturates at gripCap
+    if (c.hb) c.hbT = 0; else c.hbT = (c.hbT === undefined ? 9 : c.hbT + dt);
+    const back = clamp(c.hbT / H.gripBack, 0, 1), g = c.hb ? H.hbGrip : lerp(H.hbGrip, H.grip, back);
+    const dl = Math.min(Math.abs(lat) * Math.min(1, g * dt), H.gripCap * dt * (c.hb ? 1 : 0.35 + 0.65 * back));
+    lat -= Math.sign(lat) * dl;
+    if (c.hb) fwd -= fwd * H.hbDrag * dt;
+    const v = Math.abs(fwd);
+    const wMax = c.hb ? Math.min(v / H.rMin * H.hbYaw, H.hbWCap) : Math.min(v / H.rMin, H.latAcc / Math.max(1, v), H.wCap);
+    const tAV = c.steer * wMax * Math.sign(fwd);
+    c.av = lerp(c.av, tAV, Math.min(1, H.avResp / ms * dt));
+    // velocity stays in the world frame while the body turns: slip comes from rotating the heading under it
+    c.vx = fx * fwd - fy * lat; c.vy = fy * fwd + fx * lat;
+    c.a += (c.av + c.spin) * dt; c.spin *= Math.max(0, 1 - H.spinDecay * dt);
+    fx = Math.cos(c.a); fy = Math.sin(c.a);
+    c.x += c.vx * dt; c.y += c.vy * dt; c.speed = c.vx * fx + c.vy * fy; c.lat = c.vx * -fy + c.vy * fx;
+    fwd = c.speed; lat = c.lat;
+  } else { // ---- original model (AI traffic, cops, mission cars) ----
+    if (c.thr > 0) acc = fwd < -10 ? H.revAcc * c.thr : c.thr * T.acc * (1 - Math.max(0, fwd) / T.max);
+    else if (c.thr < 0) { if (fwd > 10) acc = c.thr * H.revAcc; else acc = c.thr * T.acc * H.revFrac * (1 - Math.max(0, -fwd) / (T.max * H.revMax)); }
+    fwd += acc * dt;
+    if (c.brk > 0) { const d = Math.min(Math.abs(fwd), H.brake * c.brk * dt); fwd -= Math.sign(fwd) * d; }
+    fwd -= fwd * (c.thr === 0 ? (c.coast ? H.dragCoast : H.dragIdle) : H.dragThr) * dt; // a bailed-out car (coast) keeps more of its momentum
+    const grip = c.hb ? H.hbGrip : H.grip;
+    lat -= lat * Math.min(1, grip * dt);
+    if (c.hb) fwd -= fwd * H.hbDrag * dt;
+    const sMax = H.steerFall ? H.steerMax / (1 + Math.abs(fwd) / H.steerFall) : H.steerMax;
+    const tAV = c.steer * sMax * fwd / H.yawDiv * (c.hb ? H.hbYaw : 1);
+    c.av = lerp(c.av, tAV, Math.min(1, H.avResp * dt));
+    c.a += (c.av + c.spin) * dt; c.spin *= Math.max(0, 1 - H.spinDecay * dt);
+    fx = Math.cos(c.a); fy = Math.sin(c.a);
+    c.vx = fx * fwd - fy * lat; c.vy = fy * fwd + fx * lat;
+    c.x += c.vx * dt; c.y += c.vy * dt; c.speed = fwd; c.lat = lat;
+  }
   // skid marks
   const sk = (Math.abs(lat) > H.skidLat || (c.hb && Math.abs(fwd) > H.skidHb) || (c.brk > 0.6 && Math.abs(fwd) > H.skidBrk) || (c.thr < 0 && fwd > H.skidRev)) && !c.wreck;
   const rl = l2w(c, -c.l * 0.32, -c.w / 2 + 3), rrp = l2w(c, -c.l * 0.32, c.w / 2 - 3);
@@ -217,7 +277,8 @@ function carWorld(c) {
       c.x += p[0]; c.y += p[1]; for (const q of circles) { q[0] += p[0]; q[1] += p[1]; }
       const nx = p[0] / m, ny = p[1] / m, vn = c.vx * nx + c.vy * ny;
       if (vn < 0) {
-        const H = hset(c); c.vx -= vn * nx * H.wallBounce; c.vy -= vn * ny * H.wallBounce;
+        const H = hset(c), wb = H.v2 ? 1 + (H.wallBounce - 1) / Math.sqrt(c.T.mass || 1) : H.wallBounce; c.vx -= vn * nx * wb; c.vy -= vn * ny * wb;
+        if (H.v2) { const k = 1 - Math.min(0.3, -vn * H.wallScrape); c.vx *= k; c.vy *= k; }
         const fx = Math.cos(c.a), fy = Math.sin(c.a);
         c.spin += k[2] * (fx * ny - fy * nx) * (-vn) * H.wallSpin;
         carImpact(c, -vn, k[0] - nx * r, k[1] - ny * r);

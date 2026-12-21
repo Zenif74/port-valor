@@ -491,4 +491,26 @@ function drawHUD() {
     ctx.globalAlpha = k; outlined('WASTED', VW / 2, VH / 2 + 26, 96, '#d72f2f', 'center'); ctx.globalAlpha = 1;
   }
   if (SET.fps) { ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#0f0'; ctx.fillText(`${PERF.shown} fps · ${Q.name} · ${Math.round(DPR * 100) / 100}x`, 22 + mR * 2 + 84, 40); }
+  if (SET.fps === 'debug') drawDebug(22 + mR * 2 + 84, 58);
+}
+// D8 debug overlay (Settings → Frame counter → Debug): live handling and audio numbers for tuning on the device
+function debugLines() {
+  const L = [], c = player.inCar, f = n => (Math.round(n * 100) / 100).toFixed(2);
+  if (c) {
+    const sl = Math.atan2(c.lat || 0, Math.abs(c.speed) || 1) * 180 / PI;
+    L.push(`${c.T.name}  speed ${Math.round(c.speed)} / ${Math.round(c.T.max * (HANDLING.player.topMul || 1))}`);
+    L.push(`slip ${Math.round(c.lat || 0)} u/s  ${Math.round(sl)}°  yaw ${f(c.av || 0)} rad/s`);
+    L.push(`steer ${f(c.steer)}  thr ${f(c.thr)}  brk ${f(c.brk)}${c.hb ? '  HANDBRAKE' : ''}`);
+  } else L.push(`on foot  ${Math.round(hyp(player.vx, player.vy))} u/s${aimHeld() ? '  AIM' : ''}${player.running ? '  SPRINT' : ''}`);
+  if (AC && AUD.bus) {
+    const P = AUD.pools;
+    L.push(P ? `voices sfx ${P.sfx.n}/${P.sfx.cap}  music ${P.music.n}/${P.music.cap}  ui ${P.ui.n}` : `voices sfx ${AUD.voices}/${Q.voices}`);
+  }
+  L.push(`cars ${activeCars.length}/${cars.length}  peds ${peds.length}  parts ${parts.length}/${Q.parts}  stars ${wanted}`);
+  return L;
+}
+function drawDebug(x, y) {
+  const L = debugLines(); ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 6, y - 12, 330, L.length * 15 + 6);
+  ctx.fillStyle = '#9f9'; L.forEach((t, i) => ctx.fillText(t, x, y + i * 15));
 }

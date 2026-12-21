@@ -24,6 +24,8 @@ async function open(o = {}) {
     });
   });
   if (o.init) await ctx.addInitScript(o.init);
+  // offline: fail every request that is not to the game server (Google Fonts), so startup timing measures the game, not the network
+  if (o.offline) await ctx.route(u => !u.href.startsWith(BASE), r => r.abort());
   const p = await ctx.newPage(); const errs = [], logs = [];
   p.on('pageerror', e => errs.push(String(e)));
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); logs.push(m.text()); });

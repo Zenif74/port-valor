@@ -378,3 +378,81 @@ expected: the game has two stations and no pursuit track until Phase 5. Two test
 were fixed on the way (the 0.25 s weapon draw delay; cash being auto-collected before the check).
 
 **iPad-unverified:** nothing in this phase changes behaviour.
+
+**Startup re-baselined (Phase 1).** The menu number above includes the render-blocking Google Fonts
+request, which made it swing from 350 ms to 2.8 s with network conditions. `measure.js` now aborts
+every request that is not to the game server for the startup runs (set `PV_NET=1` to keep the
+network). Offline, the Phase 0 code measures **111 ms** to menu (5 loads: 107–125) and 449 ms gesture
+to bank ready. Budget for the rest of the pass: ≤ 139 ms and ≤ 561 ms. `tests/bench.js` was added for
+frame cost: it seeds the game, stops the rAF loop and times 240 synchronous `update(1/60)` +
+`render()` calls at each of the 24 spots, reporting the mean of the fastest 95% (the slowest 5% are
+the chunk-cache builds a teleport causes). It repeats within ±1% run to run, where the live-loop
+sample in `measure.js` swings ±10% on this machine.
+
+## Pass 2, Phase 1 — Driving and on-foot physics
+
+**Files:** `js/cars.js` (HANDLING.player v2 model, `steerInput`, `HANDLING.foot`), `js/main.js`
+(input, on-foot movement, `aimHeld()`), `js/core.js` (right mouse button), `js/hud.js` (debug
+overlay), `js/menu.js` (Frame counter: Off / FPS / Debug; How to play); new `tests/handling.js`,
+`tests/bench.js`.
+
+**Player car model (`HANDLING.player.v2`).** AI cars keep the original model untouched through
+`HANDLING.ai` (the `else` branch of `carPhys` is the Phase 0 code).
+- Acceleration `thr · T.acc · 0.7 · (1 − (v / 0.98·T.max)^1.25)` with low drag under throttle: a strong
+  pull off the line that tapers into the type's real top speed (sedan 475, was 412).
+- Off throttle: 0.3/s engine braking plus 22 units/s² rolling drag (half speed in ~1.9 s, was 1.0 s).
+  Brake 680 units/s² (AI 950): top speed to a stop in 0.62 s for the sedan.
+- Turning: yaw rate limit `min(|v| / 46, 620 / |v|, 3.6)` rad/s, so tight turns at low speed and a
+  cornering limit at high speed (the old model reached 6+ rad/s at 60% speed). Yaw follows its target at
+  8/s ÷ √mass, so vans turn in slower than hatchbacks.
+- **Slip is real now.** The old model rotated the velocity with the body, so lateral slip only came
+  from collisions (measured 0 in every manoeuvre). v2 keeps velocity in the world frame while the body
+  rotates; grip (9/s, capped at 950 units/s²) pulls it back. The handbrake drops grip to 1.4/s and
+  raises the yaw limit; after release grip returns over 0.65 s, so a slide carries and countersteer
+  catches it.
+- Walls: restitution 0.18 ÷ √mass (was 0.3 for every car) plus a scrape that bleeds up to 30% of speed
+  along the wall. Car-car impulses average the two cars' restitution (player 0.2, AI 0.3).
+- Steering input (`steerInput`): moves toward the key or stick at 5.5 units/s at rest, slowing to
+  ~3 at top speed, and back to centre (or through centre) at 7/s, replacing the exponential lerp.
+
+**On foot (`HANDLING.foot`).** Speeding up follows the stick at 10/s, slowing or stopping at 18/s (a
+quick stop: 3 units/s left 0.15 s after release). Facing eases toward the walking direction at 11/s.
+**Aim held** (approved): on desktop the right mouse button held, the left button held, or 0.4 s after
+a shot or punch turns the player to the mouse; otherwise they face where they walk. On touch the
+aim stick past 0.18 does the same (as before). Aiming slows you to 88 units/s and disables sprint.
+`aimHeld()` is global for Phase 3a's "gun aimed at a ped" reaction. How to play's Mouse line says so.
+
+**Debug overlay (D8).** Settings → Frame counter now has Off / FPS / Debug. `pv.settings.fps` stores
+`false`, `true` or `'debug'`; old saves (`true`/`false`) read as before. Debug adds the car type,
+speed and top speed, slip (units/s and degrees), yaw rate, steer, throttle, brake, handbrake, on-foot
+speed with AIM/SPRINT, voices against the cap, and car/ped/particle counts and stars.
+
+**Acceptance numbers** (`node tests/handling.js`; carPhys and steerInput at 1/60 s, no world):
+
+| Check | Target | Phase 0 | Phase 1 |
+|---|---|---|---|
+| Sedan: top / time to 90% | ≤ 6.0 s, no step | 412 / 2.37 s | 475 / 3.37 s, max accel step 2 units/s² per frame |
+| Sports car: top / time to 90% | ≤ 7.0 s | 630 / 2.20 s | 717 / 3.07 s |
+| Van: top / time to 90% | — | 330 / 2.45 s | 382 / 3.50 s |
+| 1 s full steer at 60% speed | ≤ 120°, slip < 35% | 251°, slip 0 | 97°, slip 25% |
+| Turn radius at 150 units/s | — | 48 | 45 |
+| Steer back under 0.05 | ≤ 0.35 s | 0.28 s | 0.15 s |
+| Handbrake at 70% (0.6 s, full steer), then countersteer: recover to yaw < 0.6 rad/s and slip < 60 | ≤ 2 s | 0.67 s, no slip at all | 0.38 s; peak slip 85°, peak yaw 4.1 rad/s |
+| 60 s random input | finite, moves | finite, max 407 | finite, max 396, 8.5k units |
+| Head-on, both at 70% | bounded | 288 in → 86 out | 333 in → 83 out |
+| AI, 60 s live downtown: longest stall off a red / steer sign flips per s at cruise | ≤ 6 s / < 3 | 0.3 s / 0.09 | 0.3 s / 0.03 (208 car-seconds at cruise) |
+
+**Performance:** `bench.js` trimmed means (ms, Low) Phase 0 → Phase 1: downtown 0.830 → 0.825,
+uptown 0.626 → 0.631, suburbs 0.614 → 0.620, coast 0.451 → 0.455 (within run-to-run noise). Startup
+offline 111 → 112 ms to menu, 449 → 450 ms to bank. Voices unchanged (stress peak 21 SFX + 18 music).
+
+**Regression:** flows 1–5, 7, 8 pass; flow 6 waits for Phase 5. Flow 2 now clears the lane ahead of
+the hijacked car first: with traffic ahead the scripted drive sometimes crashed before the bail test.
+`tests/determinism.js` hashes changed for walk and drive (expected: both models changed); the AI-only
+part is covered by the AI row above.
+
+**iPad-unverified:** how any of this feels. The numbers say the car is heavier off the line, slides
+and recovers, and no longer pivots at speed; whether 0.7 launch, the 620 cornering limit and the 0.65 s
+grip return feel right under a thumb is Dominic's call. Every value is in `HANDLING.player` with a
+comment, and the Debug overlay shows the live numbers on the device. Touch steering uses the same
+`steerInput` rate limit on the point-to-drive target, which may feel slower to respond than before.
