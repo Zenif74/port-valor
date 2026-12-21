@@ -269,7 +269,7 @@ function alertPeds(x, y, r, fromCop, kind, byPlayer) {
 function witnessReport(p) {
   WIT.caller = null; WIT.cool = WITC.cool;
   if (wanted >= WITC.maxStars || player.dead) return;
-  const s = wanted + 1; heat = Math.max(heat, [0, 1, 4, 9][s]); wanted = s; starPulse = 1.2; SND.star(); spotted();
+  const s = wanted + 1; heat = Math.max(heat, [0, 1, 4, 9][s]); wanted = s; starPulse = 1.2; SND.star(s); spotted();
   notify('A witness called the police');
 }
 function witnessTick(dt) {

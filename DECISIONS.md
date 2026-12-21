@@ -602,3 +602,42 @@ for Phase 5); `tests/peds.js` unchanged.
 
 **iPad-unverified:** whether the caller is easy to spot and reach in time on a tablet; how the go-round
 looks in dense traffic (it can nudge the obstacle).
+
+## Pass 2, Phase 4 — Police escalation (D2)
+
+**Files:** `js/combat.js` (`POLICE`, `POL`, `copsShoot`, `roadblockTick`, baton branch in `copAI`, siren mode
+in `copCarAI`), `js/main.js` (fired flag, reset), `js/audio.js` (siren modes, star stinger pitch),
+`js/cars.js` (`DRV` retune), `js/peds.js` and `js/story.js` (stinger argument); new `tests/police.js`.
+
+- **Per star (`POLICE`):** 1–2 stars: cops chase and use batons (5 damage, a swing every 1–1.5 s, a small
+  shove; no guns drawn), and keep 90 units off a player sitting in a car. Once the player fires a gun while
+  wanted, or kills a cop, `POL.fired` is set and every cop may shoot, as before. From 3 stars cops shoot on
+  sight. Pursuit cars kept on the player: 1, 2, 3, 4, 6. SWAT vans make up 60% of dispatches from 4 stars.
+  Helicopter at 5 (unchanged). Time out of sight to lose them is now a table (11, 15, 19, 23, 27 s, the same
+  values as the old 7 + 4 × stars); the stars flash meanwhile, as before.
+- **Roadblocks (4+ stars):** when the player drives faster than 150 down a straight road, two cruisers
+  (SWAT at 5 stars, half the time) park across both lanes 700–1050 units ahead, off-screen, mid-block, with
+  their crews out beside them. One every 20 s at most; they are ordinary cars, so ramming through works.
+- **Siren states:** each pursuing car carries `sirMode`: wail while routing, yelp on the player's tail, hi-lo
+  for SWAT on the tail; roadblock cars show lights but are silent. The audio loop follows the nearest car's
+  mode (it used to pick yelp from distance alone).
+- **Stingers:** the star-up stinger plays a semitone higher for each star (`SND.star(n)`).
+- **Phase 3b test fix and retune:** `makeCar` already adds the car to `cars`; the 3b tests added it a second
+  time, which ran the test cars' physics twice per frame. With that fixed, `DRV` is retuned: stuck after
+  3.0 s, full reverse for 0.9 s, and the go-round continues (up to 3 s more) until the obstacle is behind the
+  car. Blocked-by-a-van check: past it in 7.8–7.9 s in four runs, no ghosting, no damage. Traffic soak:
+  4 go-rounds, 1 ghost pass, longest stuck 10.9 s.
+
+**Checks (`node tests/police.js`):** 1 star from a punch, two foot cops for 4 s: 0 cop shots, player 100 →
+80 hp, no guns drawn. After the player fires once: 4–7 cop shots in 4 s. 3 stars without firing: 4 shots in
+3 s. Stingers for stars 1–5 at rising pitch. Dispatch over 20 s: 4 stars, 3–4 pursuit cars (2–3 SWAT);
+5 stars, 3–5 cars (3–4 SWAT) and the helicopter. Roadblock: 2 cars 750–967 units ahead, one per lane, off
+screen, 4 cops out. Siren: SWAT close = hi-lo, distant cruiser = wail, roadblocks silent. One star with
+nobody looking: lost after 11.1 s (table: 11). **Regression:** 7/8 (flow 6 waits for Phase 5).
+**Performance (bench.js, ms, 95%/90% trimmed):** downtown 0.827/0.809, uptown 0.706/0.575, suburbs
+0.629/0.613. Some runs crashed the headless browser while the music model setup was finishing in the
+background; the same runs passed afterwards.
+
+**Not yet pushed or deployed** (paused for the night on Dominic's request).
+
+**iPad-unverified:** whether baton chases feel fair at 1–2 stars; how the siren modes and stinger pitch sound.

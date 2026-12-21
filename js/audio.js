@@ -291,7 +291,7 @@ const SND = {
   alarm(x, y) { sfx('alarm', x, y, { g: 0.7, verb: 0.2, vary: 0 }); },
   thud(x, y) { sfx('thud', x, y, { g: 0.9, verb: 0.1 }); },
   step(x, y, run) { sfx('step' + ri(0, 2), x, y, { g: run ? 0.32 : 0.2, verb: 0.03, vary: 0.12 }); },
-  star() { sfx('star', undefined, undefined, Object.assign(UIO(), { g: 0.55 })); setTimeout(() => sfx('radio', undefined, undefined, { g: 0.28, verb: 0.05, bus: AUD.bus && AUD.bus.amb }), 700); },
+  star(n) { sfx('star', undefined, undefined, Object.assign(UIO(), { g: 0.55, rate: Math.pow(2, ((n || 1) - 1) / 12) })); /* a semitone higher per star */ setTimeout(() => sfx('radio', undefined, undefined, { g: 0.28, verb: 0.05, bus: AUD.bus && AUD.bus.amb }), 700); },
   starLost() { sfx('starlost', undefined, undefined, Object.assign(UIO(), { g: 0.5 })); },
   ui() { sfx('ui', undefined, undefined, Object.assign(UIO(), { g: 0.45 })); },
   uiBack() { sfx('uiback', undefined, undefined, Object.assign(UIO(), { g: 0.45 })); },
@@ -377,10 +377,12 @@ function audioUpdate(dt) {
   } else { E.g.gain.setTargetAtTime(0, t, 0.08); E.ng.gain.setTargetAtTime(0, t, 0.08); L.tyre.g.gain.setTargetAtTime(0, t, 0.05); }
   // --- siren (nearest active), with doppler shift and stereo position
   let sc = null, sd = 1e9;
-  if (playing) for (const k of activeCars) if (k.siren && !k.wreck) { const d = hyp(k.x - listener.x, k.y - listener.y); if (d < sd) { sd = d; sc = k; } }
+  if (playing) for (const k of activeCars) if (k.siren && !k.wreck && k.sirMode !== 'off') { const d = hyp(k.x - listener.x, k.y - listener.y); if (d < sd) { sd = d; sc = k; } }
   if (sc && sd < 2200) {
-    AUD.sirPh += dt; const yelp = sd < 380 && sc !== player.inCar;
-    const base = yelp ? 820 + 520 * tri(AUD.sirPh * 3.1) : 720 + 560 * (0.5 - 0.5 * Math.cos(AUD.sirPh * TAU / 4.4));
+    // siren states: wail while en route, yelp when on the player's tail, hi-lo for SWAT; the player's own cruiser wails
+    AUD.sirPh += dt; const mode = sc === player.inCar ? 'wail' : (sc.sirMode || (sd < 380 ? 'yelp' : 'wail'));
+    if (mode !== AUD.sirMode) { AUD.sirMode = mode; AUD.sirPh = 0; }
+    const base = mode === 'yelp' ? 820 + 520 * tri(AUD.sirPh * 3.1) : mode === 'hilo' ? (Math.floor(AUD.sirPh / 0.42) % 2 ? 760 : 980) : 720 + 560 * (0.5 - 0.5 * Math.cos(AUD.sirPh * TAU / 4.4));
     const ux = sd > 1 ? (listener.x - sc.x) / sd : 0, uy = sd > 1 ? (listener.y - sc.y) / sd : 0;
     const vs = sc === player.inCar ? 0 : sc.vx * ux + sc.vy * uy, vl = sc === player.inCar ? 0 : listener.vx * ux + listener.vy * uy;
     const dop = clamp((C_SOUND - vl) / (C_SOUND - vs), 0.8, 1.25);

@@ -227,6 +227,7 @@ function handleShooting(dt) {
   SND.shot(player.cur, ox, oy); camKick(w.recoil);
   alertPeds(ox, oy, 480);
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
+  if (wanted > 0) POL.fired = true; // D2: from now on every cop may shoot
   if (am.mag === 0 && am.res > 0) startReload();
 }
 // "aim held" (pass 2): desktop = right mouse button held, or the left button while firing, or just after a shot;
@@ -463,7 +464,7 @@ function resetWorld() {
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
-  WIT.caller = null; WIT.cool = 0; for (const H of HANGOUTS) { H.members = []; H.cool = 0; }
+  WIT.caller = null; WIT.cool = 0; POL.fired = false; POL.blockT = 0; for (const H of HANGOUTS) { H.members = []; H.cool = 0; }
   Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: -1, wpn: 0, owned: [false, false, false, false], hurtFlash: 0, sinceHurt: 99, punchT: 0, roll: 0 });
   player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
   wheel.open = false; wastedT = 0; timeScale = 1; carLabel.t = 0;

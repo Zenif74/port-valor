@@ -449,9 +449,10 @@ function scanAhead(c, look) {
 }
 // civilian driver behaviour (pass 2, Phase 3b). Times in s, distances in world units.
 const DRV = {
-  stuckT: 3.5,        // blocked and stopped this long (not at a red light) before trying to get out ...
-  revT: 0.8,          // ... by reversing this long with the wheel turned ...
+  stuckT: 3.0,        // blocked and stopped this long (not at a red light) before trying to get out ...
+  revT: 0.9,          // ... by reversing this long with the wheel turned ...
   roundT: 2.2,        // ... then driving round on the left for this long; after two failed tries, the old ghost pass
+  roundMax: 3,        // the go-round is extended (up to this many extra seconds) while the obstacle is not yet behind
   roundOff: 48,       // how far left of the lane line the go-round aims (2 x LANE: the middle of the oncoming lane)
   yieldR: 320,        // a siren this close behind makes traffic pull right and slow
   yieldOff: 13, yieldSpd: 45,
@@ -462,7 +463,7 @@ function laneAI(c, dt, cop) {
   const ai = c.ai;
   if (ai.honkT > 0) ai.honkT -= dt;
   if (!cop && ai.revT > 0) { // getting unstuck, part 1: back out with the wheel turned (nose swings left)
-    ai.revT -= dt; c.thr = -0.7; c.brk = 0; c.steer = 0.4 * (ai.roundSide || 1); c.hb = false; c.braking = false;
+    ai.revT -= dt; c.thr = -1; c.brk = 0; c.steer = 0.3 * (ai.roundSide || 1); c.hb = false; c.braking = false;
     if (ai.revT <= 0) ai.roundT = DRV.roundT; return;
   }
   if (ai.wp.length < 4) planNext(c);
@@ -473,7 +474,7 @@ function laneAI(c, dt, cop) {
     // aim a short way ahead along the lane line, at the wanted sideways offset from it (left is negative)
     // a go-round uses the line the car was stopped on (heading and position saved when it got stuck)
     const R = ai.roundT > 0 && ai.rref, ox = R ? R.x : tgt.x, oy = R ? R.y : tgt.y;
-    const nx = R ? R.dx : ai.wp[1] ? ai.wp[1].x - tgt.x : tgt.x - c.x, ny = R ? R.dy : ai.wp[1] ? ai.wp[1].y - tgt.y : tgt.y - c.y, nl = hyp(nx, ny) || 1, lx = nx / nl, ly = ny / nl;
+    const nx = R ? R.dx : Math.cos(c.a), ny = R ? R.dy : Math.sin(c.a) /* yielding: along the way the car points */, nl = hyp(nx, ny) || 1, lx = nx / nl, ly = ny / nl;
     const want = ai.roundT > 0 ? -DRV.roundOff * (ai.roundSide || 1) : DRV.yieldOff, lat = (c.x - ox) * -ly + (c.y - oy) * lx;
     tx = c.x + lx * 55 - ly * (want - lat); ty = c.y + ly * 55 + lx * (want - lat);
   }
@@ -484,7 +485,11 @@ function laneAI(c, dt, cop) {
   if (!cop) {
     if (ai.startle > 0) { ai.startle -= dt; desired = 0; } // a hard stop before panicking
     if (ai.yieldT > 0) { ai.yieldT -= dt; desired = Math.min(desired, DRV.yieldSpd); }
-    if (ai.roundT > 0) { ai.roundT -= dt; desired = Math.min(desired, panic ? 200 : 90); }
+    if (ai.roundT > 0) {
+      ai.roundT -= dt; desired = Math.min(desired, panic ? 200 : 90);
+      const R = ai.rref; // keep going round until the obstacle is behind us (up to roundMax)
+      if (R && R.blk && ai.roundT <= 0 && (R.t += 0.25) < DRV.roundMax) { const ahead = (R.blk.x - c.x) * R.dx + (R.blk.y - c.y) * R.dy; if (ahead > -(c.l + (R.blk.l || 0)) / 2 - 8) ai.roundT = 0.25; }
+    }
   }
   if (tgt.turn || Math.abs(da) > 0.35) desired = Math.min(desired, cop ? 170 : 95);
   if (Math.abs(da) > 1.3) desired = Math.min(desired, 60);
@@ -512,7 +517,7 @@ function laneAI(c, dt, cop) {
     if (cop) { if (ai.stuckT > 1.5 && !red) { ai.ghost = 1.6; ai.stuckT = 0; } }
     else if (ai.stuckT > (queue ? 10 : DRV.stuckT) && !(queue && red)) { // stuck behind something: honk, back out, go round; ghost only as the last resort
       ai.stuckT = 0; ai.tries = (ai.tries || 0) + 1; if (Math.random() < 0.6) SND.horn(c.x, c.y, c);
-      if (ai.tries <= 2) { ai.revT = DRV.revT; ai.roundSide = 1; ai.rref = { x: c.x, y: c.y, dx: Math.cos(c.a), dy: Math.sin(c.a) }; } else { ai.ghost = 1.6; ai.tries = 0; }
+      if (ai.tries <= 2) { ai.revT = DRV.revT; ai.roundSide = 1; ai.rref = { x: c.x, y: c.y, dx: Math.cos(c.a), dy: Math.sin(c.a), blk: ai.blk, t: 0 }; } else { ai.ghost = 1.6; ai.tries = 0; }
     }
   }
   else { ai.stuckT = 0; if (c.speed > 60 && ai.tries) { ai.okT = (ai.okT || 0) + dt; if (ai.okT > 8) { ai.tries = 0; ai.okT = 0; } } }

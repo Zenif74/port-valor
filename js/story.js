@@ -351,7 +351,7 @@ function TC_reset() { if (typeof touchReset === 'function') touchReset(); }
 const STEP = {
   tip: { instant: true, init(M, s) { if (s.key === 'hijack' && !STORY.tipShown.hijack) { STORY.tipShown.hijack = true; notify(touchOn() ? 'Tip: walk up to a car and tap HIJACK' : 'Tip: walk up to a car and press F'); } } },
   give: { instant: true, init(M, s) { const first = !player.owned[s.w]; player.owned[s.w] = true; player.ammo[s.w].res += s.ammo; if (player.ammo[s.w].mag === 0) { const n = Math.min(WEAP[s.w].mag, player.ammo[s.w].res); player.ammo[s.w].mag = n; player.ammo[s.w].res -= n; } notify((first ? 'New weapon: ' : 'Ammo: ') + WEAP[s.w].name); SND.ammo(); if (first) selectWeapon(s.w); } },
-  wanted: { instant: true, init(M, s) { const h = [0, 1, 4, 9, 16, 26][s.n]; if (wanted < s.n) { heat = Math.max(heat, h); wanted = s.n; starPulse = 1.2; SND.star(); } spotted(); } },
+  wanted: { instant: true, init(M, s) { const h = [0, 1, 4, 9, 16, 26][s.n]; if (wanted < s.n) { heat = Math.max(heat, h); wanted = s.n; starPulse = 1.2; SND.star(s.n); } spotted(); } },
   say: { instant: true, init(M, s) { STORY.say(s.lines); } },
   alarm: { instant: true, init(M) { M.alarmT = 7; M.alarmBeat = 0; } },
   npc: { instant: true, init(M, s) { const p = makePed(CAST[s.key].look(), s.at.x, s.at.y, false); Object.assign(p, { npc: true, mission: true, state: 'npc', faceA: PI / 2, a: PI / 2 }); peds.push(p); M.npcs[s.key] = p; M.peds.push(p); } },

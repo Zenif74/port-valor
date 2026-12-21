@@ -13,6 +13,21 @@ const cars = [], peds = [], pickups = [], parts = [], tracers = [], floats = [],
 let activeCars = [], pedsAll = [];
 let wanted = 0, heat = 0, seenT = 0, lastKnown = { x: 0, y: 0 }, starPulse = 0, dispatchT = 0, gameTime = 0;
 let heli = null, heliT = 0;
+// D2 police escalation (pass 2, Phase 4). Index = stars.
+const POLICE = {
+  units: [0, 1, 2, 3, 4, 6],      // pursuit cars kept on the player
+  footCap: 14,                    // no more cars dispatched while this many foot cops are chasing
+  dispatchEvery: 2.5,             // s between dispatch checks
+  shootAt: 3,                     // from this many stars cops shoot on sight; below it only once the player has fired
+  swatAt: 4, swatShare: 0.6,      // SWAT vans from 4 stars
+  heliAt: 5,
+  lose: [0, 11, 15, 19, 23, 27],  // s out of sight to lose them (the stars flash meanwhile)
+  baton: { reach: 24, dmg: 5, cool: [1.0, 1.5], push: 7 }, // cops who may not shoot use batons
+  standOff: 90,                   // non-shooting foot cops keep this far from a player sitting in a car
+  roadblock: { at: 4, every: 20, ahead: [700, 1050], minSpeed: 150, keepR: 2200 },
+};
+const POL = { fired: false, blockT: 0 }; // fired: the player shot while wanted, so every cop may shoot
+function copsShoot() { return wanted >= POLICE.shootAt || POL.fired; }
 
 // ---------- effects ----------
 function addP(o) { if (parts.length < Q.parts) parts.push(o); }
@@ -162,8 +177,8 @@ function crime(kind) {
   if ((kind === 'shots' || kind === 'hijack') && wanted > 0) { spotted(); return; }
   heat += add;
   let s = heat >= 26 ? 5 : heat >= 16 ? 4 : heat >= 9 ? 3 : heat >= 4 ? 2 : 1;
-  if (kind === 'copkill') s = Math.max(s, 2);
-  if (s > wanted) { wanted = s; starPulse = 1.2; SND.star(); if (heat < [0, 1, 4, 9, 16, 26][s]) heat = [0, 1, 4, 9, 16, 26][s]; }
+  if (kind === 'copkill') { s = Math.max(s, 2); POL.fired = true; }
+  if (s > wanted) { wanted = s; starPulse = 1.2; SND.star(s); if (heat < [0, 1, 4, 9, 16, 26][s]) heat = [0, 1, 4, 9, 16, 26][s]; }
   spotted();
 }
 function spotted(x, y) { seenT = 0; const f = player.inCar || player; lastKnown.x = x !== undefined ? x : f.x; lastKnown.y = y !== undefined ? y : f.y; }
@@ -174,7 +189,7 @@ function copsWitness(x, y, r) {
 }
 function clearWanted() {
   if (wanted > 0) SND.starLost();
-  wanted = 0; heat = 0; seenT = 0;
+  wanted = 0; heat = 0; seenT = 0; POL.fired = false; POL.blockT = 0;
   for (const c of cars) if (c.ai && c.ai.mode === 'pursuit') { c.ai.mode = 'traffic'; c.ai.target = null; c.siren = false; c.ai.direct = false; reroute(c, null); }
   for (const p of peds) if (p.isCop && !p.dead && p.state === 'cop') { p.state = 'return'; p.pose = null; }
 }
@@ -182,22 +197,47 @@ function updateWanted(dt) {
   if (starPulse > 0) starPulse -= dt;
   if (wanted === 0) return;
   seenT += dt;
-  const need = 7 + wanted * 4;
+  const need = POLICE.lose[wanted];
   if (seenT > need) { clearWanted(); notify('Lost the cops'); return; }
   // dispatch
   dispatchT -= dt;
   if (dispatchT <= 0) {
-    dispatchT = 2.5;
-    const want = [0, 1, 2, 3, 4, 5][wanted]; let n = 0;
+    dispatchT = POLICE.dispatchEvery;
+    const want = POLICE.units[wanted]; let n = 0;
     for (const c of cars) if (c.ai && c.ai.mode === 'pursuit' && c.driver && !c.wreck) n++;
     let foot = 0; for (const p of peds) if (p.isCop && !p.dead && p.state === 'cop') foot++;
     const f = player.inCar || player;
-    if (n < want && foot < 14) {
-      for (let k = 0; k < 6; k++) { const c = spawnTraffic(f.x, f.y, wanted >= 4 && Math.random() < 0.45 ? 'swat' : 'police', true); if (c) break; }
+    if (n < want && foot < POLICE.footCap) {
+      for (let k = 0; k < 6; k++) { const c = spawnTraffic(f.x, f.y, wanted >= POLICE.swatAt && Math.random() < POLICE.swatShare ? 'swat' : 'police', true); if (c) break; }
     }
     for (const c of activeCars) if (c.isCop && c.ai && c.driver && c.ai.mode === 'traffic' && hyp(c.x - f.x, c.y - f.y) < 1400) { c.ai.mode = 'pursuit'; c.siren = true; reroute(c, f); }
   }
-  if (wanted >= 5 && !heli) { heliT -= dt; if (heliT <= 0) spawnHeli(); }
+  if (wanted >= POLICE.heliAt && !heli) { heliT -= dt; if (heliT <= 0) spawnHeli(); }
+  roadblockTick(dt);
+}
+// roadblocks (4+ stars): two cruisers parked across the road the player is speeding down, out of sight ahead,
+// with their crews out beside them. Ram through (they are ordinary cars) or turn off.
+function roadblockTick(dt) {
+  const R = POLICE.roadblock; POL.blockT -= dt;
+  const c = player.inCar; if (wanted < R.at || !c || POL.blockT > 0 || gameMode === null) return;
+  const sp = hyp(c.vx, c.vy); if (sp < R.minSpeed) return;
+  POL.blockT = 2; // retry soon if this attempt finds no spot
+  const horiz = Math.abs(c.vx) > Math.abs(c.vy), j = nearIdx(horiz ? YS : XS, horiz ? c.y : c.x), line = (horiz ? YS : XS)[j];
+  if (Math.abs((horiz ? c.y : c.x) - line) > HR + 10) return; // not on a straight road (crossing a block, a lot)
+  const sg = Math.sign(horiz ? c.vx : c.vy), G = horiz ? XS : YS, want = (horiz ? c.x : c.y) + sg * rand(R.ahead[0], R.ahead[1]);
+  let i = -1; for (let k = 0; k < G.length - 1; k++) if (G[k] < want && want < G[k + 1]) i = k; if (i < 0) return;
+  const lo = G[i] + HR + 70, hi = G[i + 1] - HR - 70; if (lo >= hi) return;
+  const m = clamp(want, lo, hi), ni = horiz ? i : j, nj = horiz ? j : i, nj2 = horiz ? 0 : 1;
+  if (!nodeValid(ni, nj) || !nodeValid(ni + (horiz ? 1 : 0), nj + nj2)) return;
+  const spots = [-1, 1].map(s => horiz ? { x: m + s * 6, y: line + s * LANE, a: PI / 2 + s * 0.35 } : { x: line + s * LANE, y: m + s * 6, a: s * 0.35 });
+  for (const q of spots) { if (onScreen(q.x, q.y, 90) || isWater(q.x, q.y)) return; for (const o of cars) if (Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) return; }
+  for (const q of spots) {
+    const k = makeCar(wanted >= POLICE.swatAt + 1 && Math.random() < 0.5 ? 'swat' : 'police', q.x, q.y, q.a);
+    k.driver = { look: copLook(k.type === 'swat'), isCop: true }; k.crew = [copLook(k.type === 'swat')]; k.extra = k.type === 'swat' ? 1 : 0;
+    k.ai = { ni, nj, dir: 0, wp: [], lights: [], cruise: 0, mode: 'parked', panic: 0 }; k.siren = true; k.sirMode = 'off'; k.roadblock = true;
+    deployCops(k); // makeCar already added it to cars
+  }
+  POL.blockT = R.every;
 }
 function deployCops(c) {
   c.deployed = true; const looks = [c.driver.look].concat(c.crew); for (let k = 0; k < (c.extra || 0); k++) looks.push(copLook(true));
@@ -220,8 +260,20 @@ function copAI(p, dt) {
   const f = player.inCar || player, tx = f.x, ty = f.y, dx = tx - p.x, dy = ty - p.y, d = hyp(dx, dy);
   if (p.state !== 'cop') { if (d < 900) p.state = 'cop'; else { civAI(p, dt); return; } }
   const vis = d < 620 && los(p.x, p.y, tx, ty);
-  let mx = 0, my = 0; p.pose = 'gun';
-  if (vis) {
+  let mx = 0, my = 0; p.pose = copsShoot() ? 'gun' : null;
+  if (vis && !copsShoot()) { // 1-2 stars and the player has not fired: run them down with batons
+    spotted(tx, ty);
+    if (p.swing > 0) { p.swing -= dt; p.pose = 'punch'; p.punch = Math.sin(clamp(1 - p.swing / 0.25, 0, 1) * PI); } else { p.pose = null; p.punch = 0; }
+    p.a += wrapA(Math.atan2(dy, dx) - p.a) * Math.min(1, dt * 8);
+    const B = POLICE.baton, stop = player.inCar ? POLICE.standOff : B.reach - 6;
+    if (d > stop) { mx = dx / d; my = dy / d; p.running = d > 60; }
+    p.cool -= dt;
+    if (!player.inCar && d < B.reach && p.cool <= 0) {
+      p.cool = rand(B.cool[0], B.cool[1]); p.swing = 0.25;
+      playerDamage(B.dmg); SND.punch(player.x, player.y); camKick(2);
+      player.x += dx / (d || 1) * B.push; player.y += dy / (d || 1) * B.push;
+    }
+  } else if (vis) {
     spotted(tx, ty);
     p.a += wrapA(Math.atan2(dy, dx) - p.a) * Math.min(1, dt * 8);
     if (d > 260) { mx = dx / d; my = dy / d; p.running = d > 420; }
@@ -254,13 +306,14 @@ function copCarAI(c, dt) {
   }
   if (vis && d < 480) ai.direct = true;
   else if (ai.direct && (!vis || d > 650)) { ai.direct = false; reroute(c, f); }
+  c.sirMode = ai.direct ? (c.type === 'swat' ? 'hilo' : 'yelp') : 'wail';
   if (ai.direct) {
     const lead = player.inCar ? 0.45 : 0, px = tx + (player.inCar ? player.inCar.vx * lead : 0), py = ty + (player.inCar ? player.inCar.vy * lead : 0);
     const da = wrapA(Math.atan2(py - c.y, px - c.x) - c.a);
     if (Math.abs(da) > 2.2 && Math.abs(c.speed) < 120) { c.thr = -0.8; c.steer = -Math.sign(da); }
     else { c.steer = clamp(da * 2.6, -1, 1); c.thr = c.speed < (player.inCar ? 560 : 230) ? 1 : 0.2; }
     c.brk = 0; c.hb = Math.abs(da) > 0.9 && c.speed > 220; c.braking = false;
-    if (wanted >= 3 && c.crew.length && d < 430 && vis) {
+    if (copsShoot() && c.crew.length && d < 430 && vis) {
       c.shootT = (c.shootT || 0) - dt;
       if (c.shootT <= 0) { c.shootT = rand(0.35, 0.7); const sp = l2w(c, 0, c.w / 2 + 4); fireRay(sp.x, sp.y, Math.atan2(ty - sp.y, tx - sp.x) + rand(-0.12, 0.12), 600, 7, c); SND.copShot(sp.x, sp.y); }
     }

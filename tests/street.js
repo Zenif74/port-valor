@@ -28,7 +28,7 @@ const wait = (p, ms) => p.waitForTimeout(ms);
   const drv = await p.evaluate(async () => {
     const x = XS[4] + 300, y = YS[6] + LANE; for (let k = cars.length - 1; k >= 0; k--) { const o = cars[k]; if (Math.abs(o.y - y) < 80 && Math.abs(o.x - x) < 900) cars.splice(k, 1); }
     player.x = x; player.y = y - 120; cam.x = x; cam.y = y;
-    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 4, nj: 6, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; c.vx = 160; c.speed = 160; cars.push(c); activeCars.push(c);
+    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 4, nj: 6, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; c.vx = 160; c.speed = 160; activeCars.push(c);
     await new Promise(r => setTimeout(r, 600)); const v0 = c.speed;
     alertPeds(x, y - 60, 480, false, 'shot', true); const s0 = c.ai.startle;
     await new Promise(r => setTimeout(r, 300)); const v1 = c.speed; await new Promise(r => setTimeout(r, 1500)); const v2 = c.speed;
@@ -39,16 +39,16 @@ const wait = (p, ms) => p.waitForTimeout(ms);
   out.sirenYield = await p.evaluate(async () => {
     const x = XS[3] + 100, y = YS[6] + LANE; for (let k = cars.length - 1; k >= 0; k--) { const o = cars[k]; if (Math.abs(o.y - y) < 80 && Math.abs(o.x - x) < 1200) cars.splice(k, 1); }
     activeCars = activeCars.filter(o => cars.includes(o)); player.x = x + 200; player.y = y - 140; cam.x = x + 200; cam.y = y;
-    const c = makeCar('sedan', x + 180, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 3, nj: 6, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; c.vx = 160; c.speed = 160; cars.push(c); activeCars.push(c);
-    const s = makeCar('police', x - 60, y, 0); s.driver = { look: copLook(false), isCop: true }; s.siren = true; s.vx = 300; s.speed = 300; s.ai = null; cars.push(s); // no driver AI: it coasts down from 300 activeCars.push(s);
+    const c = makeCar('sedan', x + 180, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 3, nj: 6, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; c.vx = 160; c.speed = 160; activeCars.push(c);
+    const s = makeCar('police', x - 60, y, 0); s.driver = { look: copLook(false), isCop: true }; s.siren = true; s.vx = 300; s.speed = 300; s.ai = null; activeCars.push(s); // no driver AI: it coasts down from 300 activeCars.push(s);
     const y0 = c.y; await new Promise(r => setTimeout(r, 600)); return { yieldT: +(c.ai.yieldT || 0).toFixed(2), speed: Math.round(c.speed), movedRight: +(c.y - y0).toFixed(1) };
   });
   // a car blocked by a parked obstacle: reverses and goes round within ~6 s instead of ghosting through
   out.unstick = await p.evaluate(async () => {
     const x = XS[6] + 150, y = YS[3] + LANE; for (let k = cars.length - 1; k >= 0; k--) { const o = cars[k]; if (Math.abs(o.y - y) < 120 && Math.abs(o.x - x) < 900) cars.splice(k, 1); }
     activeCars = activeCars.filter(o => cars.includes(o)); player.x = x; player.y = y - 160; cam.x = x; cam.y = y;
-    const blk = makeCar('van', x + 90, y, PI / 2); blk.parked = false; cars.push(blk); activeCars.push(blk);
-    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 6, nj: 3, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; cars.push(c); activeCars.push(c);
+    const blk = makeCar('van', x + 90, y, PI / 2); blk.parked = false; activeCars.push(blk);
+    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 6, nj: 3, dir: 0, wp: [], lights: [], cruise: 170, mode: 'traffic', panic: 0 }; activeCars.push(c);
     const log = []; let ghosted = false, passed = false; const t0 = performance.now();
     while (performance.now() - t0 < 12000) { await new Promise(r => setTimeout(r, 100)); if (c.ai.ghost > 0) ghosted = true; (window.__tr = window.__tr || []).push([Math.round(c.x - x), Math.round(c.y - y), +c.a.toFixed(2), Math.round(c.speed), (c.ai.revT > 0 ? 'R' : '') + (c.ai.roundT > 0 ? 'O' : '') + (c.ai.ghost > 0 ? 'G' : ''), c.ai.blk ? (c.ai.blk === blk ? 'van' : c.ai.blk.l ? 'car' : 'ped') : '-'].join(' ')); if (c.revT > 0 || c.ai.revT > 0) log.push('rev'); else if (c.ai.roundT > 0) log.push('round'); if (c.x > blk.x + 60) { passed = true; break; } }
     window.__dbgc = [Math.round(c.x - x), Math.round(c.y - y), Math.round(c.speed), +(c.ai.stuckT || 0).toFixed(1), c.ai.tries || 0];
@@ -57,7 +57,7 @@ const wait = (p, ms) => p.waitForTimeout(ms);
   await shot(p, 'p3b-unstick');
   // angry honk on a bump from the player
   out.bumpHonk = await p.evaluate(async () => { const h0 = __horns; const x = XS[6] + 400, y = YS[3] + LANE;
-    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 6, nj: 3, dir: 0, wp: [], lights: [], cruise: 0, mode: 'hold', panic: 0 }; cars.push(c); activeCars.push(c);
+    const c = makeCar('sedan', x, y, 0); c.driver = { look: randomLook(0), isCop: false }; c.ai = { ni: 6, nj: 3, dir: 0, wp: [], lights: [], cruise: 0, mode: 'hold', panic: 0 }; activeCars.push(c);
     const m = makeCar('sedan', x - 60, y, 0); m.parked = false; m.sleep = false; player.inCar = m; m.player = true; player.hidden = true; m.vx = 120; m.speed = 120;
     await new Promise(r => setTimeout(r, 700)); const res = __horns - h0; player.inCar = null; player.hidden = false; m.player = false; return { honks: res };
   });
