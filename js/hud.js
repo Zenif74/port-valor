@@ -256,7 +256,7 @@ function mapFitK() { const r = mapRect(); return Math.min(r.w / (WW - WX0), r.h 
 function openMap() {
   if (fmap.open || !started || player.dead || STORY.cut) return;
   fmap.open = true; fmap.tip = null; fmap.drag = null; fmap.t = 0; touchReset(); mouse.down = false; wheel.open = false;
-  const f = player.inCar || player; fmap.k = mapFitK() * 2.2; fmap.vx = f.x; fmap.vy = f.y; clampMapView(); SND.ui();
+  const f = player.inCar || player; fmap.k = mapFitK() * 2.2; fmap.vx = f.x; fmap.vy = f.y; clampMapView(); SND.uiOpen();
 }
 function closeMap() { if (!fmap.open) return; fmap.open = false; fmap.cv = null; fmap.tip = null; last = performance.now(); SND.uiBack(); }
 function clampMapView() {

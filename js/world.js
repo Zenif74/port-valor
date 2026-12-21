@@ -23,6 +23,15 @@ function inHarbor(x, y) { return x < HARBOR.x1 && y > HARBOR.y0 && y < HARBOR.y1
 function onPier(x, y) { for (const p of PIERS) if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return true; return false; }
 function isWater(x, y) { return (x < shoreX(y) || inHarbor(x, y) || x < WX0) && !onPier(x, y); }
 function isSand(x, y) { return !isWater(x, y) && x < shoreX(y) + beachW(y) && !(y > HARBOR.y0 - 120 && y < HARBOR.y1 + 120); }
+// pass 2, Phase 6 (D7): what the ground is at a point, for footsteps: 'wood' (piers), 'sand', 'grass' or 'concrete'
+function groundAt(x, y) {
+  if (onPier(x, y)) return 'wood';
+  if (isSand(x, y)) return 'sand';
+  const inG = it => (it.t === 'grass' || it.t === 'lawn' || it.t === 'field') && x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h;
+  for (const b of blocks) if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) { for (const it of b.g) if (inG(it)) return 'grass'; return 'concrete'; }
+  for (const it of COAST.g) if (inG(it)) return 'grass';
+  return 'concrete';
+}
 function isLand(x, y) { return !isWater(x, y); }
 // 0 = roadway, 1 = sidewalk, 2 = block interior or off-grid (cheap: two nearest-street lookups)
 // XS are evenly spaced, so the nearest column is arithmetic; YS are not, so a 25-unit lookup table gives the nearest row

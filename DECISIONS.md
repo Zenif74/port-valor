@@ -731,3 +731,45 @@ ms, 95%/90% trimmed):** downtown 0.881/0.858, uptown 0.747/0.621, suburbs 0.669/
 **Owner to judge (iPad-unverified):** whether the generated tracks are any good (I cannot hear them; small
 model, one candidate each); that iOS Safari plays the `<audio>` decks after the first tap; the station mix
 level against engine and city sound (`MUSIC.trackGain` 0.75).
+
+## Pass 2, Phase 6 — Sound effects
+
+**Files:** `js/audio.js` (`SFXV`, `varJitter`, `SFX_VARIANTS`, `STEPG`, `AMB`, new bank recipes, the surf
+loop, variant picking in `sfx()`), `js/world.js` (`groundAt`), `js/cars.js` (wall scrape in `carWorld`),
+`js/hud.js` (map-open sound), new `tests/sfx.js`. `sfx()` keeps its signature and spatial path.
+
+- **Layered guns:** each gun is now crack + body + mechanism + tail. Pistol and SMG gain a slide/bolt click
+  (a short filtered square at 45 ms and 30 ms); the rifle gains a separate supersonic crack (12 ms of
+  4.5 kHz+ noise) and a street slap 140 ms later; the shotgun gains a low boom (55→32 Hz).
+- **Variants:** 18 sounds (guns, cop gun, punches, bullet hits, ricochet, footsteps, shells, light crash,
+  thud) have 2–4 renderings. Variant 0 is the recipe; the others render the same recipe with every pitch
+  (±6%), noise filter (±14%), length (±10%) and level (±12%) moved by a seeded amount. `sfx()` picks one at
+  random and never the same one twice running (12 pistol shots: 0 repeats). Variants are rendered in the
+  background after the bank is ready (283 ms in Chromium), so they cost nothing before the first sound.
+- **Footsteps by ground (D7):** `groundAt(x, y)` returns `wood` (piers), `sand` (beach), `grass` (parks,
+  lawns, fields, palm lawns) or `concrete` (everything else). Concrete has 4 renderings, sand 3 (soft thud
+  with grain ticks), grass 3 (brushy, no click), pier wood 2 (hollow knock with a little ring).
+- **Coast bed:** a surf loop (brown noise swelling on a 9 s period, with foam hiss) that is loudest on the
+  beach (0.153), lower at Ocean Blvd (0.104), faint 600 units inland (0.033) and silent downtown (0.002),
+  panned toward the sea. Gulls replace half the distant events within 600 units of the shoreline.
+- **City bed:** police radio chatter (a squelched burst of band-limited voice-like blips) every 7–13 s while
+  wanted. Bullet hits on cars sometimes add glass; cars sliding along a wall (over 140 units/s along it)
+  scrape, at most every 0.35 s; opening the full map has its own sound.
+- Tuning lives in `SFXV`, `SFX_VARIANTS`, `STEPG` and `AMB`. The new one-off sounds (gull, chatter, scrape,
+  glass hit, map open) are rendered with the music drums after the bank is ready.
+
+**Checks (`node tests/sfx.js`, Chromium):** variants built 283 ms after the bank; 96 buffers. Footsteps:
+pier → stepW, beach → stepS, park → stepG, sidewalk → stepC. Gun statistics (variant 0: length, peak, RMS of
+the first 50 ms, zero crossings per ms in the first 30 ms): pistol 0.9 s, 0.367, 3.8; SMG 0.55 s, 0.247,
+5.9 (brightest); rifle 1.3 s, 0.300, 3.3; shotgun 1.5 s, 0.496 (loudest), 2.0 (darkest); cop gun 0.85 s,
+0.319, 4.0. Variants correlate 0.53–0.85 with variant 0 (same character, audibly different). Wall scrape
+fired 3 times over 0.64 s of sliding. Gulls 12 of 30 events on the beach; one chatter burst on being wanted.
+Burst of 30 shots, 30 impacts, 30 steps and 3 explosions at High: at most 32 voices (cap 32). At Low the
+measure.js stress stays at 18 SFX (cap 18). Regression 8/8; determinism unchanged
+(walk -97797518, drive -1486231202, crash -1746350470). Measured back to back with Phase 5: bank ready
+502 ms vs 517 ms (budget 561), menu 112 vs 119 ms (budget 139); frame cost (95% trimmed) downtown 0.888 vs
+0.913 ms, uptown 0.866 vs 0.767, suburbs 0.654 vs 0.719, coast 0.487 vs 0.539, which is within this
+machine's run-to-run spread.
+
+**Owner to judge (iPad-unverified):** how the guns, footsteps, surf and chatter actually sound and sit in
+the mix; I can only measure the buffers.

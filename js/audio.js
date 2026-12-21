@@ -6,7 +6,7 @@
 // synthesized songs as the fallback (see MUSIC at the end of this file).
 let AC = null, muted = false;
 const listener = { x: 0, y: 0, vx: 0, vy: 0 };
-const AUD = { ready: false, bank: {}, voices: 0, live: [], bus: null, L: null, pan: false, verbMul: 1, duck: 1, amb: 3, sirPh: 0, fireT: 0, station: 0, inCarPrev: false, paused: false }; // station: 0..2 = MUSIC.stations, 3 = off
+const AUD = { ready: false, bank: {}, voices: 0, live: [], bus: null, L: null, pan: false, verbMul: 1, duck: 1, amb: 3, sirPh: 0, fireT: 0, station: 0, inCarPrev: false, paused: false, varN: {}, varLast: {}, scrapeT: 0, chatT: 4 }; // station: 0..2 = MUSIC.stations, 3 = off
 const C_SOUND = 4400; // speed of sound in world units per second (13 units = 1 m)
 // ---- AUDIO: mixer and spatial tuning values (D8). Gains are linear, times in seconds, frequencies in Hz. ----
 const AUDIO = {
@@ -98,17 +98,25 @@ function setMuted(m) { muted = m; applyVolumes(); }
 function audioPause(p) { AUD.paused = p; applyVolumes(); }
 
 // ---------- offline synthesis helpers ----------
-function offline(sec, build) {
+function offline(sec, build, v) {
   const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!OC) return Promise.resolve(null);
   const sr = 44100; let oc;
   try { oc = new OC(1, Math.max(64, Math.ceil(sr * sec)), sr); } catch (e) { return Promise.resolve(null); }
-  const X = { oc, out: oc.destination, W: bufFrom(oc, NZ.w), B: bufFrom(oc, NZ.b), P: bufFrom(oc, NZ.p) };
+  const X = { oc, out: oc.destination, W: bufFrom(oc, NZ.w), B: bufFrom(oc, NZ.b), P: bufFrom(oc, NZ.p), v: v || 0, J: varJitter(v || 0) };
   try { build(X); } catch (e) { return Promise.resolve(null); }
   return new Promise(res => {
     oc.oncomplete = e => res(e.renderedBuffer);
     try { const p = oc.startRendering(); if (p && p.then) p.then(res, () => res(null)); } catch (e) { res(null); }
   });
+}
+// Phase 6 variants: variant 0 is the recipe as written; variants 1+ render the same recipe with every tone pitch,
+// noise filter and length nudged by a seeded amount (SFXV), so repeats do not sound machine-gunned.
+const SFXV = { pitch: 0.06, filter: 0.14, len: 0.1, gain: 0.12 };
+function varJitter(v) {
+  if (!v) return { f: 1, nf: 1, d: 1, g: 1 };
+  const R = seeded(v * 7919 + 13), j = a => 1 + (R() * 2 - 1) * a;
+  return { f: j(SFXV.pitch), nf: j(SFXV.filter), d: j(SFXV.len), g: j(SFXV.gain) };
 }
 function env(p, t, a, dur, peak, hold) {
   p.setValueAtTime(0.0001, t); p.linearRampToValueAtTime(peak, t + a);
@@ -121,6 +129,7 @@ function filt(X, type, f, q, f2, t, dur) {
 }
 // noise burst: {type,f,q,f2,g,a,hold,src:'w'|'b'|'p',to}
 function nz(X, t, dur, o) {
+  const J = X.J; if (J && J.nf !== 1) { o = Object.assign({}, o); if (o.f) o.f *= J.nf; if (o.f2) o.f2 *= J.nf; dur *= J.d; o.g *= J.g; }
   const s = X.oc.createBufferSource(); s.buffer = o.src === 'b' ? X.B : o.src === 'p' ? X.P : X.W;
   let n = s; if (o.type) { const f = filt(X, o.type, o.f, o.q, o.f2, t, dur); n.connect(f); n = f; }
   if (o.type2) { const f = filt(X, o.type2, o.f2b, o.q2); n.connect(f); n = f; }
@@ -129,6 +138,7 @@ function nz(X, t, dur, o) {
 }
 // tone: {type,f,f2,ft,g,a,hold,lp,vib,vibF,to}
 function tn(X, t, dur, o) {
+  const J = X.J; if (J && J.f !== 1) { o = Object.assign({}, o); o.f *= J.f; if (o.f2) o.f2 *= J.f; dur *= J.d; o.g *= J.g; }
   const os = X.oc.createOscillator(); os.type = o.type || 'sine'; os.frequency.setValueAtTime(o.f, t);
   if (o.f2) os.frequency.exponentialRampToValueAtTime(o.f2, t + (o.ft || dur));
   if (o.vib) { const l = X.oc.createOscillator(), lg = X.oc.createGain(); l.frequency.value = o.vibF || 30; lg.gain.value = o.vib; l.connect(lg); lg.connect(os.frequency); l.start(t); l.stop(t + dur + 0.05); }
@@ -152,10 +162,11 @@ const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 // ---------- the sound bank ----------
 const BANK = {
   // weapons: crack + body + thump + tail, through soft saturation
-  gun0: [0.9, X => { const d = shaper(X, 2.2); nz(X, 0, 0.05, { type: 'highpass', f: 1800, g: 1, to: d }); nz(X, 0, 0.13, { type: 'bandpass', f: 950, q: 0.9, g: 0.9, to: d }); tn(X, 0, 0.12, { f: 160, f2: 45, g: 0.9, to: d }); nz(X, 0.012, 0.7, { type: 'lowpass', f: 1500, f2: 260, g: 0.22 }); nz(X, 0.05, 0.03, { type: 'bandpass', f: 3800, q: 4, g: 0.25 }); }],
-  gun1: [0.55, X => { const d = shaper(X, 2.4); nz(X, 0, 0.035, { type: 'highpass', f: 2400, g: 1, to: d }); nz(X, 0, 0.07, { type: 'bandpass', f: 1300, q: 1, g: 0.75, to: d }); tn(X, 0, 0.06, { f: 210, f2: 70, g: 0.6, to: d }); nz(X, 0.01, 0.4, { type: 'lowpass', f: 1900, f2: 380, g: 0.18 }); }],
-  gun2: [1.3, X => { const d = shaper(X, 3); nz(X, 0, 0.06, { type: 'highpass', f: 1500, g: 1.1, to: d }); nz(X, 0, 0.17, { type: 'bandpass', f: 700, q: 0.8, g: 1, to: d }); tn(X, 0, 0.2, { f: 125, f2: 35, g: 1.1, to: d }); nz(X, 0.015, 1.1, { type: 'lowpass', f: 1100, f2: 180, g: 0.32, src: 'p' }); }],
-  gun3: [1.5, X => { const d = shaper(X, 2.6); nz(X, 0, 0.06, { type: 'highpass', f: 1200, g: 1, to: d }); nz(X, 0, 0.38, { type: 'lowpass', f: 950, f2: 150, g: 1.2, src: 'p', to: d }); tn(X, 0, 0.36, { f: 92, f2: 28, g: 1.25, to: d }); nz(X, 0.02, 1.3, { type: 'lowpass', f: 750, f2: 140, g: 0.4, src: 'b' }); }],
+  // guns (Phase 6): crack (transient), body (shaped noise + thump), mechanism (bolt/slide click), tail (room/street slap)
+  gun0: [0.9, X => { const d = shaper(X, 2.2); nz(X, 0, 0.05, { type: 'highpass', f: 1800, g: 1, to: d }); nz(X, 0, 0.13, { type: 'bandpass', f: 950, q: 0.9, g: 0.9, to: d }); tn(X, 0, 0.12, { f: 160, f2: 45, g: 0.9, to: d }); nz(X, 0.012, 0.7, { type: 'lowpass', f: 1500, f2: 260, g: 0.22 }); nz(X, 0.05, 0.03, { type: 'bandpass', f: 3800, q: 4, g: 0.25 }); tn(X, 0.045, 0.03, { type: 'square', f: 2900, g: 0.08, lp: 5000 }); nz(X, 0.09, 0.25, { type: 'bandpass', f: 600, q: 0.7, g: 0.12 }); }],
+  gun1: [0.55, X => { const d = shaper(X, 2.4); nz(X, 0, 0.035, { type: 'highpass', f: 2400, g: 1, to: d }); nz(X, 0, 0.07, { type: 'bandpass', f: 1300, q: 1, g: 0.75, to: d }); tn(X, 0, 0.06, { f: 210, f2: 70, g: 0.6, to: d }); nz(X, 0.01, 0.4, { type: 'lowpass', f: 1900, f2: 380, g: 0.18 }); tn(X, 0.03, 0.02, { type: 'square', f: 3400, g: 0.07, lp: 6000 }); }],
+  gun2: [1.3, X => { const d = shaper(X, 3); nz(X, 0, 0.012, { type: 'highpass', f: 4500, g: 1.2 }); nz(X, 0, 0.06, { type: 'highpass', f: 1500, g: 1.1, to: d }); nz(X, 0, 0.17, { type: 'bandpass', f: 700, q: 0.8, g: 1, to: d }); tn(X, 0, 0.2, { f: 125, f2: 35, g: 1.1, to: d }); nz(X, 0.015, 1.1, { type: 'lowpass', f: 1100, f2: 180, g: 0.32, src: 'p' }); nz(X, 0.14, 0.5, { type: 'bandpass', f: 420, q: 0.6, g: 0.16, src: 'p' }); }],
+  gun3: [1.5, X => { const d = shaper(X, 2.6); nz(X, 0, 0.06, { type: 'highpass', f: 1200, g: 1, to: d }); nz(X, 0, 0.38, { type: 'lowpass', f: 950, f2: 150, g: 1.2, src: 'p', to: d }); tn(X, 0, 0.36, { f: 92, f2: 28, g: 1.25, to: d }); nz(X, 0.02, 1.3, { type: 'lowpass', f: 750, f2: 140, g: 0.4, src: 'b' }); tn(X, 0, 0.5, { f: 55, f2: 32, g: 0.5 }); }],
   cop: [0.85, X => { const d = shaper(X, 2); nz(X, 0, 0.045, { type: 'highpass', f: 1600, g: 1, to: d }); nz(X, 0, 0.12, { type: 'bandpass', f: 1100, q: 1, g: 0.85, to: d }); tn(X, 0, 0.11, { f: 175, f2: 50, g: 0.8, to: d }); nz(X, 0.012, 0.6, { type: 'lowpass', f: 1300, f2: 260, g: 0.2 }); }],
   pump: [0.5, X => { nz(X, 0, 0.04, { type: 'bandpass', f: 2200, q: 3, g: 0.8 }); nz(X, 0.01, 0.12, { type: 'bandpass', f: 1500, q: 2, g: 0.25 }); nz(X, 0.22, 0.04, { type: 'bandpass', f: 2700, q: 3, g: 0.9 }); tn(X, 0.22, 0.04, { type: 'square', f: 300, f2: 190, g: 0.18, lp: 1500 }); }],
   magout: [0.32, X => { nz(X, 0, 0.02, { type: 'bandpass', f: 3000, q: 5, g: 0.7 }); nz(X, 0.02, 0.13, { type: 'bandpass', f: 1800, q: 2, g: 0.3 }); tn(X, 0.01, 0.03, { f: 900, f2: 650, g: 0.1 }); }],
@@ -188,10 +199,11 @@ const BANK = {
   horn: [0.5, X => { tn(X, 0, 0.48, { type: 'square', f: 415, g: 0.32, hold: 0.38, lp: 2200 }); tn(X, 0, 0.48, { type: 'square', f: 523, g: 0.26, hold: 0.38, lp: 2200 }); }],
   alarm: [1.25, X => { for (let i = 0; i < 8; i++) tn(X, i * 0.15, 0.15, { type: 'square', f: i % 2 ? 1300 : 900, g: 0.35, hold: 0.12, lp: 2600 }); }],
   // footsteps
-  step0: [0.13, X => { nz(X, 0, 0.05, { type: 'bandpass', f: 1100, q: 1.3, g: 0.6 }); nz(X, 0, 0.06, { type: 'lowpass', f: 300, g: 0.4 }); }],
-  step1: [0.13, X => { nz(X, 0, 0.045, { type: 'bandpass', f: 1450, q: 1.3, g: 0.55 }); nz(X, 0, 0.05, { type: 'lowpass', f: 260, g: 0.45 }); }],
-  step2: [0.13, X => { nz(X, 0, 0.05, { type: 'bandpass', f: 950, q: 1.1, g: 0.6 }); nz(X, 0, 0.06, { type: 'lowpass', f: 340, g: 0.35 }); }],
-  // pickups and interface
+  // footsteps by ground (D7): concrete, sand, grass, pier wood
+  stepC: [0.13, X => { nz(X, 0, 0.05, { type: 'bandpass', f: 1150, q: 1.3, g: 0.6 }); nz(X, 0, 0.06, { type: 'lowpass', f: 300, g: 0.4 }); nz(X, 0.004, 0.012, { type: 'highpass', f: 4000, g: 0.18 }); }],
+  stepS: [0.2, X => { nz(X, 0, 0.16, { type: 'lowpass', f: 900, g: 0.45, a: 0.02, src: 'p' }); for (let i = 0; i < 5; i++) nz(X, 0.01 + i * 0.022, 0.012, { type: 'bandpass', f: 2600 + i * 300, q: 2, g: 0.16 }); }],
+  stepG: [0.18, X => { nz(X, 0, 0.13, { type: 'bandpass', f: 3600, q: 0.8, g: 0.3, a: 0.025 }); nz(X, 0, 0.05, { type: 'lowpass', f: 240, g: 0.35 }); }],
+  stepW: [0.22, X => { tn(X, 0, 0.12, { type: 'triangle', f: 190, f2: 150, g: 0.45 }); nz(X, 0, 0.05, { type: 'bandpass', f: 800, q: 1.4, g: 0.45 }); tn(X, 0.02, 0.15, { f: 420, g: 0.06, lp: 900 }); }],
   cash: [0.7, X => { tn(X, 0, 0.35, { f: 1568, g: 0.5 }); tn(X, 0.07, 0.3, { f: 2349, g: 0.3 }); tn(X, 0.07, 0.25, { f: 3136, g: 0.18 }); tn(X, 0.12, 0.4, { f: 1047, g: 0.3 }); nz(X, 0, 0.05, { type: 'highpass', f: 7000, g: 0.15 }); }],
   ammo: [0.35, X => { nz(X, 0, 0.03, { type: 'bandpass', f: 2600, q: 3, g: 0.8 }); for (let i = 0; i < 4; i++) nz(X, 0.05 + i * 0.04, 0.02, { type: 'bandpass', f: 3500 + i * 300, q: 5, g: 0.35 }); }],
   pkg: [0.7, X => { [523, 659, 784, 1047].forEach((f, i) => tn(X, i * 0.06, 0.25, { type: 'triangle', f, g: 0.4 })); }],
@@ -203,6 +215,12 @@ const BANK = {
   bark: [0.55, X => { for (const t of [0, 0.22]) { tn(X, t, 0.1, { type: 'sawtooth', f: 540, f2: 370, g: 0.7, lp: 1100, q: 2 }); nz(X, t, 0.07, { type: 'bandpass', f: 1200, q: 1.5, g: 0.3 }); } }],
   bird: [0.6, X => { tn(X, 0, 0.06, { f: 3200, f2: 4300, g: 0.3 }); tn(X, 0.1, 0.05, { f: 3600, f2: 4800, g: 0.25 }); tn(X, 0.22, 0.08, { f: 3000, f2: 3900, g: 0.3 }); }],
   farhorn: [0.7, X => { tn(X, 0, 0.55, { type: 'square', f: 350, g: 0.35, hold: 0.4, lp: 800 }); }],
+  // Phase 6 additions
+  scrape: [0.5, X => { nz(X, 0, 0.45, { type: 'bandpass', f: 2300, q: 4, g: 0.5, a: 0.03, hold: 0.25 }); nz(X, 0, 0.45, { type: 'bandpass', f: 3900, q: 6, g: 0.3, a: 0.03, hold: 0.2 }); tn(X, 0, 0.4, { type: 'sawtooth', f: 160, g: 0.08, lp: 700 }); }],
+  hitglass: [0.6, X => { nz(X, 0, 0.03, { type: 'highpass', f: 3000, g: 0.8 }); for (let i = 0; i < 7; i++) tn(X, 0.02 + i * 0.03, 0.2, { f: 3000 + i * 650, g: 0.08 }); nz(X, 0.02, 0.4, { type: 'highpass', f: 5000, g: 0.25 }); }],
+  gull: [0.9, X => { tn(X, 0, 0.25, { type: 'sawtooth', f: 1500, f2: 1100, g: 0.18, lp: 2600 }); tn(X, 0.3, 0.2, { type: 'sawtooth', f: 1600, f2: 1250, g: 0.15, lp: 2600 }); tn(X, 0.55, 0.3, { type: 'sawtooth', f: 1450, f2: 980, g: 0.14, lp: 2400 }); }],
+  chatter: [1.4, X => { const bp = filt(X, 'bandpass', 1500, 1.2); const ws = shaper(X, 3, bp); bp.connect(X.out); tn(X, 0, 0.05, { f: 1050, g: 0.25 }); for (let i = 0; i < 8; i++) { const t = 0.08 + i * 0.13 + Math.random() * 0.05; tn(X, t, 0.1, { type: 'sawtooth', f: 140 + Math.random() * 90, f2: 120 + Math.random() * 80, g: 0.3, lp: 1800, to: ws }); } nz(X, 0, 1.35, { type: 'bandpass', f: 2000, q: 0.6, g: 0.06 }); nz(X, 1.25, 0.08, { type: 'highpass', f: 2500, g: 0.4 }); }],
+  uiopen: [0.18, X => { nz(X, 0, 0.15, { type: 'bandpass', f: 1200, f2: 3200, q: 1.2, g: 0.25, a: 0.06 }); tn(X, 0.08, 0.06, { type: 'triangle', f: 1600, g: 0.25 }); }],
   // music one-shots
   kick: [0.3, X => { tn(X, 0, 0.26, { f: 150, f2: 42, ft: 0.12, g: 1 }); nz(X, 0, 0.01, { type: 'highpass', f: 3000, g: 0.15 }); }],
   snare: [0.25, X => { nz(X, 0, 0.18, { type: 'bandpass', f: 1900, q: 0.8, g: 0.8 }); tn(X, 0, 0.09, { type: 'triangle', f: 190, f2: 150, g: 0.4 }); }],
@@ -229,18 +247,28 @@ const BANK = {
 };
 // buffers only the synthesized music fallback and the radio use; built after the bank is ready, so they do not
 // count against the time to the first sound (the synth songs skip a drum until its buffer exists)
-const BANK_LATE = { kick808: 1, rim: 1, ohat: 1, shaker: 1, brush: 1, tom: 1, static: 1 };
+const BANK_LATE = { kick808: 1, rim: 1, ohat: 1, shaker: 1, brush: 1, tom: 1, static: 1, gull: 1, chatter: 1, scrape: 1, hitglass: 1, uiopen: 1 }; // + Phase 6 extras
 async function buildBank() {
   for (const k in BANK) if (!BANK_LATE[k]) await bankOne(k);
 }
 async function bankOne(k) { const [dur, fn] = BANK[k]; const b = await offline(dur, fn); if (b) AUD.bank[k] = normalize(b, 0.9); }
-async function buildBankLate() { for (const k in BANK_LATE) await bankOne(k); }
+async function buildBankLate() {
+  for (const k in BANK_LATE) await bankOne(k);
+  for (const k in SFX_VARIANTS) for (let v = 1; v < SFX_VARIANTS[k]; v++) { const [dur, fn] = BANK[k]; const b = await offline(dur, fn, v); if (b) { AUD.bank[k + '#' + v] = normalize(b, 0.9); AUD.varN[k] = v + 1; } }
+}
+// Phase 6: how many renderings of each sound (variant 0 is the bank's own); built after the bank is ready, in
+// the background, so the first seconds use variant 0 only. Music drums and UI sounds stay single.
+const SFX_VARIANTS = { gun0: 3, gun1: 3, gun2: 3, gun3: 2, cop: 3, punch1: 2, punch2: 2, hitwall: 3, hitflesh: 3, hitmetal: 2, ric1: 2, stepC: 4, stepS: 3, stepG: 3, stepW: 2, shell: 3, crash1: 2, thud: 2 };
+// D7 footsteps: ground kind -> sound, gain and reverb send
+const STEPG = { concrete: { k: 'stepC', g: 1, verb: 0.03 }, sand: { k: 'stepS', g: 0.85, verb: 0 }, grass: { k: 'stepG', g: 0.8, verb: 0 }, wood: { k: 'stepW', g: 1.05, verb: 0.06 } };
 
 // ---------- voices ----------
 // o: { g, rate, vary, verb, delay, ref, bus, force }
 function sfx(name, x, y, o) {
   if (!AC || !AUD.ready || AC.state !== 'running') return null;
-  const b = AUD.bank[name]; if (!b) return null; o = o || {};
+  o = o || {}; const nv = AUD.varN[name]; let b = AUD.bank[name];
+  if (nv > 1) { let k = ri(0, nv - 1); if (k === AUD.varLast[name]) k = (k + 1) % nv; AUD.varLast[name] = k; if (k) b = AUD.bank[name + '#' + k] || b; } /* never the same variant twice running */
+  if (!b) return null;
   if (AUD.voices >= Q.voices) { // D11: the SFX pool is full. A forced sound takes the oldest non-forced voice instead of going over.
     if (!o.force) return null;
     const v = AUD.live.find(q => !q.f) || AUD.live[0]; /* all forced: the oldest goes */ if (v) { v.gone = true; AUD.voices--; try { v.s.stop(); } catch (e) { /* ended already */ } AUD.live.splice(AUD.live.indexOf(v), 1); AUD.stolen = (AUD.stolen || 0) + 1; }
@@ -278,7 +306,7 @@ const SND = {
   gangShot(w, x, y) { sfx(w === 1 ? 'gun1' : w === 2 ? 'gun2' : 'cop', x, y, { g: 0.75, verb: 0.4, ref: 420, rate: 0.94 }); },
   impact(kind, x, y) {
     if (kind === 'wall') sfx(Math.random() < 0.28 ? (Math.random() < 0.5 ? 'ric1' : 'ric2') : 'hitwall', x, y, { g: 0.55, vary: 0.12 });
-    else if (kind === 'car') sfx('hitmetal', x, y, { g: 0.5, vary: 0.15 });
+    else if (kind === 'car') { sfx('hitmetal', x, y, { g: 0.5, vary: 0.15 }); if (Math.random() < 0.25) sfx('hitglass', x, y, { g: 0.35, vary: 0.1 }); }
     else sfx('hitflesh', x, y, { g: 0.6, vary: 0.1, verb: 0.05 });
   },
   whiz(x, y) { sfx('whiz', x, y, { g: 0.55, verb: 0, vary: 0.25 }); },
@@ -303,7 +331,10 @@ const SND = {
   kerb(x, y, v) { if (AUD.kerbT > 0) return; AUD.kerbT = 0.12; sfx('kerb', x, y, { g: Math.min(0.7, 0.2 + v / 900), verb: 0.02, vary: 0.1 }); },
   alarm(x, y) { sfx('alarm', x, y, { g: 0.7, verb: 0.2, vary: 0 }); },
   thud(x, y) { sfx('thud', x, y, { g: 0.9, verb: 0.1 }); },
-  step(x, y, run) { sfx('step' + ri(0, 2), x, y, { g: run ? 0.32 : 0.2, verb: 0.03, vary: 0.12 }); },
+  step(x, y, run) { const gk = groundAt(x, y), G = STEPG[gk]; sfx(G.k, x, y, { g: (run ? 0.32 : 0.2) * G.g, verb: G.verb, vary: 0.08 }); },
+  scrape(x, y, v) { if (AUD.scrapeT > 0) return; AUD.scrapeT = 0.35; sfx('scrape', x, y, { g: clamp(v / 600, 0.2, 0.8), verb: 0.1, vary: 0.1 }); },
+  uiOpen() { sfx('uiopen', undefined, undefined, Object.assign(UIO(), { g: 0.45 })); },
+  chatter() { sfx('chatter', undefined, undefined, { bus: AUD.bus.amb, g: 0.22, verb: 0.05, vary: 0.06 }); },
   star(n) { sfx('star', undefined, undefined, Object.assign(UIO(), { g: 0.55, rate: Math.pow(2, ((n || 1) - 1) / 12) })); /* a semitone higher per star */ setTimeout(() => sfx('radio', undefined, undefined, { g: 0.28, verb: 0.05, bus: AUD.bus && AUD.bus.amb }), 700); },
   starLost() { sfx('starlost', undefined, undefined, Object.assign(UIO(), { g: 0.5 })); },
   ui() { sfx('ui', undefined, undefined, Object.assign(UIO(), { g: 0.45 })); },
@@ -338,8 +369,20 @@ function buildLoops() {
   // city: traffic rumble + air
   { const n = loopNoise(AUD.nb), lp = bq('lowpass', 280, 0.8), g = gainN(0); n.connect(lp); lp.connect(g); g.connect(B.amb); L.city = { g, lp }; }
   { const n = loopNoise(AUD.np), bp = bq('bandpass', 520, 0.5), g = gainN(0); n.connect(bp); bp.connect(g); g.connect(B.amb); L.air = { g }; }
+  // coast bed (Phase 6): surf, brown noise swelling on a slow wave period, plus a hiss of foam that follows it
+  { const n = loopNoise(AUD.nb), lp = bq('lowpass', 520, 0.7), am = gainN(0.55), lfo = osc('sine', AMB.surfHz), lg = gainN(0.45), g = gainN(0), p = panN();
+    const fz = loopNoise(AUD.nw), fh = bq('highpass', 3200, 0.7), fg = gainN(0.12); fz.connect(fh); fh.connect(fg); fg.connect(am);
+    n.connect(lp); lp.connect(am); lfo.connect(lg); lg.connect(am.gain); am.connect(g); g.connect(p); p.connect(B.amb); L.surf = { g, p }; }
   AUD.L = L;
 }
+// ambience tuning (pass 2, Phase 6)
+const AMB = {
+  surf: 0.16,       // coast bed level on the beach
+  surfR: 260,       // distance inland (world units) at which the surf is at half level
+  surfHz: 0.11,     // wave period, about 9 s
+  gullR: 600,       // gulls only within this distance of the shoreline
+  chatter: [7, 13], // seconds between police radio bursts while wanted
+};
 const HORN_RATE = { sport: 1.18, hatch: 1.1, taxi: 1.04, van: 0.82, swat: 0.74, pickup: 0.9, suv: 0.92, muscle: 0.86, police: 0.95 };
 // engine model (pass 2, Phase 2): gears with hysteresis, a shift thump and a short throttle cut on upshifts
 AUDIO.engine = {
@@ -356,7 +399,7 @@ function tri(x) { const f = x - Math.floor(x); return f < 0.5 ? f * 2 : 2 - f * 
 function audioUpdate(dt) {
   if (!AC || !AUD.L) return;
   const L = AUD.L, t = AC.currentTime, playing = started && !paused;
-  if (AUD.kerbT > 0) AUD.kerbT -= dt;
+  if (AUD.kerbT > 0) AUD.kerbT -= dt; if (AUD.scrapeT > 0) AUD.scrapeT -= dt;
   const f = player.inCar || player;
   // listener velocity (for doppler)
   listener.vx = player.inCar ? player.inCar.vx : 0; listener.vy = player.inCar ? player.inCar.vy : 0;
@@ -416,6 +459,10 @@ function audioUpdate(dt) {
   const inside = player.inCar ? 0.55 : 1;
   L.city.g.gain.setTargetAtTime(([0.2, 0.13, 0.06][dist] + Math.min(1, traffic * 0.3) * 0.16) * inside, t, 0.4);
   L.air.g.gain.setTargetAtTime([0.025, 0.035, 0.05][dist] * inside, t, 0.6);
+  // coast bed: loudest on the beach, gone a few blocks inland; panned toward the sea (west)
+  const shoreD = Math.max(0, listener.x - shoreX(listener.y));
+  L.surf.g.gain.setTargetAtTime(AMB.surf / (1 + Math.pow(shoreD / AMB.surfR, 2)) * inside * (playing || !started ? 1 : 0.4), t, 0.8);
+  if (AUD.pan) L.surf.p.pan.setTargetAtTime(-clamp(0.15 + shoreD / 900, 0, 0.7), t, 0.5);
   // occasional distant events
   if (playing || !started) {
     AUD.amb -= dt;
@@ -423,10 +470,14 @@ function audioUpdate(dt) {
       AUD.amb = rand(2.5, 7);
       const a = rand(0, TAU), r = rand(350, 900), x = listener.x + Math.cos(a) * r, y = listener.y + Math.sin(a) * r, o = { bus: AUD.bus.amb, g: 0.8, verb: 0.5 };
       const roll = Math.random();
-      if (dist === 0) sfx(roll < 0.6 ? 'farhorn' : 'horn', x, y, o);
+      if (shoreD < AMB.gullR && roll < 0.5) sfx('gull', Math.min(x, listener.x - 100), y, Object.assign(o, { g: 0.55, vary: 0.1 })); /* gulls over the water */
+      else if (dist === 0) sfx(roll < 0.6 ? 'farhorn' : 'horn', x, y, o);
       else if (dist === 1) sfx(roll < 0.55 ? 'bird' : 'farhorn', x, y, o);
       else sfx(roll < 0.6 ? 'bird' : roll < 0.9 ? 'bark' : 'farhorn', x, y, o);
     }
+    // police radio chatter while wanted (Phase 6): from the player's own car scanner, or a nearby cruiser
+    AUD.chatT -= dt;
+    if (AUD.chatT <= 0) { AUD.chatT = rand(AMB.chatter[0], AMB.chatter[1]); if (wanted > 0 && playing) SND.chatter(); }
     // burning cars crackle
     AUD.fireT -= dt;
     if (AUD.fireT <= 0) { AUD.fireT = rand(0.25, 0.5); for (const k of activeCars) if ((k.burning || k.fireT > 0) && hyp(k.x - listener.x, k.y - listener.y) < 700) { sfx('crackle', k.x, k.y, { g: 0.5, vary: 0.2 }); break; } }

@@ -324,6 +324,7 @@ function carWorld(c) {
         const fx = Math.cos(c.a), fy = Math.sin(c.a);
         c.spin += k[2] * (fx * ny - fy * nx) * (-vn) * H.wallSpin;
         carImpact(c, -vn, k[0] - nx * r, k[1] - ny * r);
+        const vt = Math.abs(c.vx * -ny + c.vy * nx); if (vt > 140 && -vn < 160) SND.scrape(k[0] - nx * r, k[1] - ny * r, vt); /* sliding along the wall (Phase 6) */
       }
     }
   }
