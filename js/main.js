@@ -117,7 +117,7 @@ function runSeq(dt) {
           const d = makePed(c.driver.look, 0, 0, c.driver.isCop); d.state = 'dragged'; d.pose = 'flail'; S.drv = d; peds.push(d);
           const wasCop = c.isCop;
           if (copsWitness(player.x, player.y, 600) || wasCop) crime(wasCop ? 'copcar' : 'hijack');
-          c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack');
+          c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack', true);
           next('grab');
         } else next('enter');
       }
@@ -346,7 +346,7 @@ function update(dt) {
   manage(dt);
   mouse.wx = cam.x + (mouse.x - VW / 2) / cam.zoom; mouse.wy = cam.y + (mouse.y - VH / 2) / cam.zoom;
   updatePlayer(dt);
-  STORY.update(dt);
+  STORY.update(dt); hangoutTick(dt); sirenYield();
   for (const c of activeCars) {
     if (c.ai && !c.player) carAI(c, dt);
     if (c.sleep) { if (hyp(c.vx, c.vy) > 1) c.sleep = false; else continue; }
@@ -463,6 +463,7 @@ function resetWorld() {
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
+  WIT.caller = null; WIT.cool = 0; for (const H of HANGOUTS) { H.members = []; H.cool = 0; }
   Object.assign(player, { x: SPAWN.x, y: SPAWN.y, hp: 100, armor: 50, dead: false, state: 'player', hidden: false, under: false, seq: null, inCar: null, vx: 0, vy: 0, reloadT: 0, fireCool: 0, cur: -1, wpn: 0, owned: [false, false, false, false], hurtFlash: 0, sinceHurt: 99, punchT: 0, roll: 0 });
   player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
   wheel.open = false; wastedT = 0; timeScale = 1; carLabel.t = 0;

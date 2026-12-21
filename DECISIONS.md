@@ -554,3 +554,51 @@ phase. Regression 7/8 (flow 6 waits for Phase 5).
 
 **iPad-unverified:** how readable the poses are at iPad scale (hands up, pointing); whether the
 notice pause feels natural or sluggish (`REACT[k].delay`, `PEDR.noticeDist`).
+
+## Pass 2, Phase 3b — Drivers, witnesses, gangs
+
+**Files:** `js/peds.js` (`WITC`, `WIT`, `witnessReport`, `witnessTick`, `call` state, driver startle in
+`alertPeds`), `js/cars.js` (`DRV`, `scanHit`, `sirenYield`, unstick and go-round in `laneAI`, angry honk in
+`carCar`), `js/story.js` (`GANGC`, `HANGOUTS`, `hangoutTick`, free-roam stare-down in `gangAI`),
+`js/main.js` (calls, reset), `js/combat.js` (culprit flag); new `tests/street.js`, `tests/traffic.js`;
+`tests/bench.js` also reports a 90% trimmed mean.
+
+- **D3 witnesses.** `alertPeds` takes a sixth argument, `byPlayer` (default false, so every old call is
+  unchanged); the punch, hijack and kill sites pass it. A ped who resolves to **watch** after seeing the
+  player do one of those, with a clear line of sight to it, becomes the caller 60% of the time (`WITC`):
+  phone pose, half turned away, a pulsing ring and "CALLING" above them, and a notice "A witness is
+  calling the police". After 3–5 s: one star, never above two from witnesses, then a 30 s cooldown. Only
+  one caller at a time. Hurting, scaring (anything that makes them flee) or killing the caller cancels it.
+  Cops seeing a crime still work exactly as before; witnesses are the extra path when no cop is near.
+- **Drivers.** Gunfire, explosions, punches and hijacks near a car: a hard stop for 0.2–0.55 s (half of
+  them honk), then the existing panic (fast, ignoring lights). A panicking driver now swerves round a car
+  or person in the way instead of waiting behind it. Bumped by the player: an angry honk (75%, at most one
+  every 3 s per driver). **Sirens:** traffic ahead of a moving police car with its siren on, in the same
+  direction and within 320 units, pulls 13 units right and slows to 45.
+- **Stuck traffic without ghosting.** `scanAhead` now records what it found (`scanHit`). A car stopped
+  for 3.5 s behind something that is not live traffic (a parked or abandoned car, a wreck, a car that is
+  itself stuck) honks, reverses for 0.8 s with the wheel turned, then drives round on the left (48 units
+  off its lane line, measured from where it stopped) for 2.2 s. Two tries, then the old ghost pass as a
+  last resort. Cars queued behind moving traffic or at a red light wait as before (10 s before trying).
+  Cops keep their old 1.5 s ghost rule.
+- **D4 gangs.** Two free-roam hangouts (harbor docks, south suburb), free roam only and never during a
+  chapter. They spawn off-screen 520–1150 units from the player on clear sidewalk spots. The crew stares
+  you down; lingering within 170 units for 2.5 s, aiming a gun at one, or hurting one sets the whole crew
+  on you (the story gang combat code from there on). Wiped out, a hangout refills after 120 s.
+
+**Checks (`node tests/street.js`, three runs):** witness: caller appears, star 3.4–5.1 s after the
+punch, cooldown set; hurting the caller cancels it (no star); a call at two stars stays at two. Driver at
+gunfire: startle 0.25–0.46 s, speed 162 → 50–105 during it, then panic. Siren behind a car: yielding,
+speed 43, moved 2.6–8.6 units right in 0.6 s. Car blocked by a parked van: reverse, go round, past it in
+3.9–4.0 s, no ghosting, no damage (all three runs after fixing the reference line). Player bump: one
+honk. Suburb hangout: 3 members on valid spots (harbor: 4), not hostile after 1 s nearby, all hostile by
+3.7 s. **Traffic soak (`node tests/traffic.js`, 45 s downtown, 28 cars):** 5 go-rounds, 0 ghost passes,
+longest stuck 11.1 s (a queue at a light).
+**Performance (bench.js, same session, Phase 3a → 3b, ms, 95% / 90% trimmed):** downtown 0.838/0.820 →
+0.843/0.824; uptown 0.784/0.578 → 0.885/0.597; suburbs 0.647/0.630 → 0.616/0.604; coast 0.465/0.440 →
+0.449/0.429. The uptown 95% figure moves with where chunk-cache builds land (its p95 is a 120 ms build
+frame in both builds); the 90% figure, which excludes them, is within 3%. Regression 7/8 (flow 6 waits
+for Phase 5); `tests/peds.js` unchanged.
+
+**iPad-unverified:** whether the caller is easy to spot and reach in time on a tablet; how the go-round
+looks in dense traffic (it can nudge the obstacle).

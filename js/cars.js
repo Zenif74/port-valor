@@ -359,7 +359,7 @@ function carCar() {
             a.spin += p[2] * HA.carSpin * vrel; b.spin -= q[2] * HB.carSpin * vrel;
             const cx = (p[0] + q[0]) / 2, cy = (p[1] + q[1]) / 2;
             carImpact(a, -vrel * 0.8, cx, cy); carImpact(b, -vrel * 0.8, cx, cy);
-            if (a.player || b.player) { const o = a.player ? b : a; o.lastHit = player; if (o.ai && o.driver) o.ai.panic = 6; }
+            if (a.player || b.player) { const o = a.player ? b : a; o.lastHit = player; if (o.ai && o.driver) { o.ai.panic = 6; if (!o.driver.isCop && !(o.ai.honkT > 0)) { o.ai.honkT = DRV.honkCool; if (Math.random() < 0.75) SND.horn(o.x, o.y, o); } } }
           }
           a.sleep = false; b.sleep = false; done = true; break;
         }
@@ -430,32 +430,62 @@ function planNext(c) {
   if (lit(ni, nj)) ai.lights.push({ vert: d.x === 0, sx: Bx - d.x * (HR + 26), sy: By - d.y * (HR + 26), dx: d.x, dy: d.y });
   ai.ni = ni; ai.nj = nj; ai.dir = nd;
 }
+let scanHit = null; // what the last scanAhead found nearest (a car or a ped), for the unstick rules
 function scanAhead(c, look) {
-  const fx = Math.cos(c.a), fy = Math.sin(c.a); let best = look;
+  const fx = Math.cos(c.a), fy = Math.sin(c.a); let best = look; scanHit = null;
   for (const o of activeCars) {
     if (o === c) continue; const dx = o.x - c.x, dy = o.y - c.y; if (Math.abs(dx) > look + 40 || Math.abs(dy) > look + 40) continue;
     const f = dx * fx + dy * fy; if (f <= 0) continue; const l = Math.abs(-dx * fy + dy * fx);
     const rel = Math.abs(Math.sin(o.a - c.a)), ext = o.l / 2 * (1 - rel) + o.w / 2 * rel;
-    if (l < (c.w + o.w) / 2 + 3 + rel * 6 && f - ext < best) best = f - ext;
+    if (l < (c.w + o.w) / 2 + 3 + rel * 6 && f - ext < best) { best = f - ext; scanHit = o; }
   }
   for (const p of pedsAll) {
     if (p.dead || p.state === 'dragged' || (p === player && player.inCar)) continue;
     const dx = p.x - c.x, dy = p.y - c.y; if (Math.abs(dx) > look + 20 || Math.abs(dy) > look + 20) continue;
     const f = dx * fx + dy * fy; if (f <= 0) continue; const l = Math.abs(-dx * fy + dy * fx);
-    if (l < c.w / 2 + 9 && f - 8 < best) best = f - 8;
+    if (l < c.w / 2 + 9 && f - 8 < best) { best = f - 8; scanHit = p; }
   }
   return best;
 }
+// civilian driver behaviour (pass 2, Phase 3b). Times in s, distances in world units.
+const DRV = {
+  stuckT: 3.5,        // blocked and stopped this long (not at a red light) before trying to get out ...
+  revT: 0.8,          // ... by reversing this long with the wheel turned ...
+  roundT: 2.2,        // ... then driving round on the left for this long; after two failed tries, the old ghost pass
+  roundOff: 48,       // how far left of the lane line the go-round aims (2 x LANE: the middle of the oncoming lane)
+  yieldR: 320,        // a siren this close behind makes traffic pull right and slow
+  yieldOff: 13, yieldSpd: 45,
+  panicSwerve: 0.9,   // panicking drivers go round an obstacle instead of waiting for it
+  honkCool: 3,        // seconds between angry honks from one driver
+};
 function laneAI(c, dt, cop) {
   const ai = c.ai;
+  if (ai.honkT > 0) ai.honkT -= dt;
+  if (!cop && ai.revT > 0) { // getting unstuck, part 1: back out with the wheel turned (nose swings left)
+    ai.revT -= dt; c.thr = -0.7; c.brk = 0; c.steer = 0.4 * (ai.roundSide || 1); c.hb = false; c.braking = false;
+    if (ai.revT <= 0) ai.roundT = DRV.roundT; return;
+  }
   if (ai.wp.length < 4) planNext(c);
   while (ai.wp.length && hyp(ai.wp[0].x - c.x, ai.wp[0].y - c.y) < 24) ai.wp.shift();
   if (!ai.wp.length) { planNext(c); if (!ai.wp.length) return; }
-  const tgt = ai.wp[0];
-  const da = wrapA(Math.atan2(tgt.y - c.y, tgt.x - c.x) - c.a);
+  const tgt = ai.wp[0]; let tx = tgt.x, ty = tgt.y;
+  if (!cop && (ai.yieldT > 0 || ai.roundT > 0)) { // pull over right for a siren, or go round on the left
+    // aim a short way ahead along the lane line, at the wanted sideways offset from it (left is negative)
+    // a go-round uses the line the car was stopped on (heading and position saved when it got stuck)
+    const R = ai.roundT > 0 && ai.rref, ox = R ? R.x : tgt.x, oy = R ? R.y : tgt.y;
+    const nx = R ? R.dx : ai.wp[1] ? ai.wp[1].x - tgt.x : tgt.x - c.x, ny = R ? R.dy : ai.wp[1] ? ai.wp[1].y - tgt.y : tgt.y - c.y, nl = hyp(nx, ny) || 1, lx = nx / nl, ly = ny / nl;
+    const want = ai.roundT > 0 ? -DRV.roundOff * (ai.roundSide || 1) : DRV.yieldOff, lat = (c.x - ox) * -ly + (c.y - oy) * lx;
+    tx = c.x + lx * 55 - ly * (want - lat); ty = c.y + ly * 55 + lx * (want - lat);
+  }
+  const da = wrapA(Math.atan2(ty - c.y, tx - c.x) - c.a);
   c.steer = clamp(da * 2.4, -1, 1);
   const panic = ai.panic > 0;
   let desired = cop ? 390 : (panic ? 330 : ai.cruise);
+  if (!cop) {
+    if (ai.startle > 0) { ai.startle -= dt; desired = 0; } // a hard stop before panicking
+    if (ai.yieldT > 0) { ai.yieldT -= dt; desired = Math.min(desired, DRV.yieldSpd); }
+    if (ai.roundT > 0) { ai.roundT -= dt; desired = Math.min(desired, panic ? 200 : 90); }
+  }
   if (tgt.turn || Math.abs(da) > 0.35) desired = Math.min(desired, cop ? 170 : 95);
   if (Math.abs(da) > 1.3) desired = Math.min(desired, 60);
   // lights
@@ -467,16 +497,43 @@ function laneAI(c, dt, cop) {
   // obstacles
   if (!(ai.ghost > 0)) {
     const look = 26 + Math.abs(c.speed) * (cop ? 0.45 : 0.85) + c.l / 2;
-    const ob = scanAhead(c, look);
-    if (ob < look) desired = Math.min(desired, Math.max(0, ob - c.l / 2 - (cop ? 4 : 12)) * 2.4);
+    const ob = scanAhead(c, look); ai.blk = ob < look ? scanHit : null;
+    if (ob < look) {
+      if (!cop && panic && ob < c.l / 2 + 34 && !(ai.roundT > 0) && !(ai.startle > 0)) { ai.roundT = DRV.panicSwerve; ai.roundSide = c.id % 2 ? 1 : -1; ai.rref = { x: c.x, y: c.y, dx: Math.cos(c.a), dy: Math.sin(c.a) }; } // swerve
+      else if (!(ai.roundT > 0)) desired = Math.min(desired, Math.max(0, ob - c.l / 2 - (cop ? 4 : 12)) * 2.4);
+      else desired = Math.min(desired, Math.max(0, ob - c.l / 2) * 3 + 20);
+    }
   } else ai.ghost -= dt;
-  if (desired < 5 && Math.abs(c.speed) < 5) { ai.stuckT = (ai.stuckT || 0) + dt; if (ai.stuckT > (cop ? 1.5 : 6) && !(ai.lights.length && lightFor(ai.lights[0].vert) !== 'g')) { ai.ghost = 1.6; ai.stuckT = 0; if (!cop && Math.random() < 0.5) SND.horn(c.x, c.y, c); } }
-  else ai.stuckT = 0;
+  if (desired < 5 && Math.abs(c.speed) < 5) {
+    ai.stuckT = (ai.stuckT || 0) + dt; const red = ai.lights.length && lightFor(ai.lights[0].vert) !== 'g';
+    // queued behind live traffic (a driven car, not stuck itself) or a person: wait, as before. Anything else (a parked
+    // or abandoned car, a wreck, a car stuck in turn) is worth going round.
+    const B = ai.blk, queue = !B || (B.ai && B.driver && !B.wreck ? !(B.ai.stuckT > DRV.stuckT * 0.5 || B.ai.tries) : !B.l); // nothing ahead: waiting at a light or to turn
+    if (cop) { if (ai.stuckT > 1.5 && !red) { ai.ghost = 1.6; ai.stuckT = 0; } }
+    else if (ai.stuckT > (queue ? 10 : DRV.stuckT) && !(queue && red)) { // stuck behind something: honk, back out, go round; ghost only as the last resort
+      ai.stuckT = 0; ai.tries = (ai.tries || 0) + 1; if (Math.random() < 0.6) SND.horn(c.x, c.y, c);
+      if (ai.tries <= 2) { ai.revT = DRV.revT; ai.roundSide = 1; ai.rref = { x: c.x, y: c.y, dx: Math.cos(c.a), dy: Math.sin(c.a) }; } else { ai.ghost = 1.6; ai.tries = 0; }
+    }
+  }
+  else { ai.stuckT = 0; if (c.speed > 60 && ai.tries) { ai.okT = (ai.okT || 0) + dt; if (ai.okT > 8) { ai.tries = 0; ai.okT = 0; } } }
   const e = desired - c.speed;
   if (e > 0) { c.thr = clamp(e / 70, 0, 1); c.brk = 0; } else { c.thr = 0; c.brk = clamp(-e / 70, 0, 1); }
   if (desired < 2 && c.speed < 12) c.brk = 1;
   c.hb = false; c.braking = c.brk > 0.15;
   if (ai.panic > 0) ai.panic -= dt;
+}
+// once per frame: traffic ahead of a moving siren pulls right and slows
+function sirenYield() {
+  for (const s of activeCars) {
+    if (!s.siren || s.wreck || Math.abs(s.speed) < 60) continue;
+    const fx = Math.cos(s.a), fy = Math.sin(s.a);
+    for (const c of activeCars) {
+      if (c === s || !c.ai || !c.driver || c.driver.isCop || c.ai.mode !== 'traffic' || c.ai.panic > 0) continue;
+      const dx = c.x - s.x, dy = c.y - s.y; if (Math.abs(dx) > DRV.yieldR || Math.abs(dy) > DRV.yieldR) continue;
+      const ahead = dx * fx + dy * fy; if (ahead < 0 || hyp(dx, dy) > DRV.yieldR) continue;
+      if (Math.cos(c.a - s.a) > 0.6 && Math.abs(-dx * fy + dy * fx) < 60) c.ai.yieldT = 1.2;
+    }
+  }
 }
 function reroute(c, target) {
   const ai = c.ai; let bi = -1, bj = -1, bd = 1e12; const fx = Math.cos(c.a), fy = Math.sin(c.a);

@@ -102,9 +102,52 @@ function spawnGang(x, y, wpn, aggro) {
   Object.assign(p, { gang: true, mission: true, state: 'gang', wpn: wpn || 0, hp: 85, home: { x, y }, aggro: !!aggro, cool: rand(0.6, 1.4), lx: x, ly: y, a: rand(-PI, PI) });
   peds.push(p); return p;
 }
+// ---------- D4: free-roam gang hangouts (free roam only; none while a chapter runs) ----------
+// Members stand around and stare you down. Linger within warnR with them watching for warnT seconds, point a gun
+// at them, or hurt one, and the whole crew opens fire. Wiped out, a hangout refills after `respawn` seconds.
+const GANGC = { spawnR: 1150, minR: 520, respawn: 120, warnR: 170, warnT: 2.5, aimR: 420 };
+const HANGOUTS = [
+  { name: 'harbor', x: XS[0] + PO + 40, y: YS[12] - 200, n: 4, wpn: [0, 0, 1, 0] },
+  { name: 'suburb', x: XS[8] + PO + 60, y: YS[12] + PO + 30, n: 3, wpn: [0, 1, 0] },
+];
+for (const H of HANGOUTS) { H.members = []; H.cool = 0; H.spots = null; }
+function hangoutSpots(H) { // clear standing spots near the hangout: on land, outside buildings, off the roadway
+  const out = [];
+  for (let r = 0; r <= 180 && out.length < H.n; r += 18) for (let k = 0; k < 12 && out.length < H.n; k++) {
+    const a = k / 12 * TAU + r * 0.05, x = H.x + Math.cos(a) * r, y = H.y + Math.sin(a) * r;
+    if (isWater(x, y) || inBuilding(x, y, 10) || kerbZone(x, y) === 0) continue;
+    if (out.some(q => hyp(q.x - x, q.y - y) < 22)) continue;
+    out.push({ x, y });
+  }
+  return out;
+}
+function hangoutTick(dt) {
+  if (gameMode !== 'free' || STORY.M || STORY.cut) return;
+  const f = player.inCar || player;
+  for (const H of HANGOUTS) {
+    if (!H.spots) H.spots = hangoutSpots(H);
+    if (H.cool > 0) H.cool -= dt;
+    const had = H.members.length; H.members = H.members.filter(p => peds.indexOf(p) >= 0);
+    if (had && H.members.length && H.members.every(p => p.dead)) { H.cool = GANGC.respawn; H.members = []; continue; }
+    if (H.members.length || H.cool > 0) continue;
+    const d = hyp(f.x - H.x, f.y - H.y);
+    if (d > GANGC.spawnR || d < GANGC.minR || onScreen(H.x, H.y, 120)) continue;
+    H.spots.forEach((s, i) => { const p = spawnGang(s.x, s.y, H.wpn[i % H.wpn.length], false); p.mission = false; p.free = true; p.warnT = 0; p.hangout = H; H.members.push(p); });
+  }
+}
+function freeGangAggro(p) { for (const q of p.hangout ? p.hangout.members : [p]) if (!q.dead) q.aggro = true; }
 function gangAI(p, dt) {
   const f = player.inCar || player, dx = f.x - p.x, dy = f.y - p.y, d = hyp(dx, dy);
   p.running = false; p.pose = 'gun';
+  if (!p.aggro && p.free) { // free-roam crew: stare down, then fight
+    p.pose = null; p.vx = p.vy = 0;
+    const see = d < GANGC.aimR && !player.dead && los(p.x, p.y, f.x, f.y);
+    if (see && d < GANGC.warnR * 1.8) p.a += wrapA(Math.atan2(dy, dx) - p.a) * Math.min(1, dt * 4); else p.a += wrapA(Math.sin(p.animT * 0.4 + p.seed * 9) * 2 - p.a) * dt;
+    if (see && d < GANGC.warnR) p.warnT += dt; else p.warnT = Math.max(0, p.warnT - dt * 0.5);
+    const aimed = see && !player.inCar && player.cur >= 0 && aimHeld() && Math.abs(wrapA(Math.atan2(-dy, -dx) - player.a)) < 0.3;
+    if (p.warnT > GANGC.warnT || aimed || p.hp < 85) freeGangAggro(p);
+    animPed(p, dt, false); return;
+  }
   if (!p.aggro) {
     p.pose = null; p.vx = p.vy = 0;
     if ((d < 330 && !player.dead && los(p.x, p.y, f.x, f.y)) || p.hp < 85) { p.aggro = true; for (const q of peds) if (q.gang && !q.dead && hyp(q.x - p.x, q.y - p.y) < 450) q.aggro = true; }

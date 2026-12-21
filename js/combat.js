@@ -135,7 +135,7 @@ function meleeHit(src) {
   const wasCop = best.isCop;
   hurtPed(best, FISTS.dmg, ux, uy, src);
   if (!wasCop && src === player && wanted === 0 && copsWitness(best.x, best.y, 520)) crime('assault');
-  alertPeds(best.x, best.y, 200, false, 'punch');
+  alertPeds(best.x, best.y, 200, false, 'punch', src === player);
   return best;
 }
 function hurtPed(p, dmg, dx, dy, by) {
@@ -153,7 +153,7 @@ function killPed(p, by, dx, dy, force) {
   pickups.push({ x: p.x + rand(-6, 6), y: p.y + rand(-6, 6), type: 'cash', amt, t: rand(0, 6) });
   if (p.isCop && Math.random() < 0.6) pickups.push({ x: p.x + rand(-8, 8), y: p.y + rand(-8, 8), type: 'ammo', t: 0 });
   if (by === player && (!p.gang || copsWitness(p.x, p.y, 700))) crime(p.isCop ? 'copkill' : 'kill');
-  alertPeds(p.x, p.y, 380, false, 'body');
+  alertPeds(p.x, p.y, 380, false, 'body', by === player);
 }
 
 // ---------- wanted level ----------

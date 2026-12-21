@@ -145,6 +145,10 @@ function drawPed(p) {
   drawHead(L, 0.9);
   if (p.flinch > 0) { ctx.fillStyle = `rgba(255,40,40,${p.flinch * 2})`; circ(ctx, 0, 0, 8); ctx.fill(); }
   ctx.restore();
+  if (p.state === 'call') { // a pulsing ring so the player can spot the caller and stop the call
+    const k = (p.animT * 1.6) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.75 * (1 - k)})`; ctx.lineWidth = 2; circ(ctx, p.x, p.y, 10 + k * 14); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'center'; ctx.fillText('CALLING', p.x, p.y - 20);
+  }
 }
 function drawBody(p, s) {
   const L = p.look, q = p.seed;
@@ -210,7 +214,12 @@ const PEDR = {
   bodyScan: [0.5, 0.9], bodyRange: 95, // walking peds look for bodies this often (s) and this close
   carLook: 150, carHalf: 26, // a car on the sidewalk threatens peds within this far ahead and this far either side
 };
-const PED_SEV = { notice: 0, watch: 1, recover: 0, dodge: 3, handsup: 3, flee: 4, cower: 4 };
+// D3 witnesses: someone who sees the player punch, hijack or kill phones it in. One call at a time; the call
+// takes callT seconds in the phone pose and adds one star, never taking the player above maxStars by itself.
+// Hurting, scaring or killing the caller before it finishes cancels the call.
+const WITC = { callT: [3, 5], cool: 30, maxStars: 2, chance: 0.6, kinds: { punch: 1, hijack: 1, body: 1 } };
+const WIT = { caller: null, cool: 0 };
+const PED_SEV = { notice: 0, watch: 1, call: 1, recover: 0, dodge: 3, handsup: 3, flee: 4, cower: 4 };
 function canReact(p) { return !(p.dead || p.state === 'ragdoll' || p.state === 'dragged' || p.state === 'getup' || p.isPlayer || p.gang || p.npc || p.isCop || p.mission); }
 function startFlee(p, fx, fy, t) {
   if (p.dead || p.state === 'ragdoll' || p.state === 'dragged' || p.isPlayer || p.gang || p.npc) return;
@@ -220,12 +229,12 @@ function startFlee(p, fx, fy, t) {
   p.fx = fx; p.fy = fy; p.sev = 4;
 }
 // queue a staged reaction for one ped (kind from REACT)
-function reactPed(p, kind, x, y) {
+function reactPed(p, kind, x, y, byPlayer) {
   if (!canReact(p)) return;
   const R = REACT[kind], d = hyp(p.x - x, p.y - y), cur = p.state === 'notice' ? (p.rsev || 0) : (PED_SEV[p.state] !== undefined && p.state !== 'recover' ? (p.sev || PED_SEV[p.state]) : -1);
   if (p.state === 'flee' && R.sev >= 3) { p.timer = Math.max(p.timer, 4); p.fx = x; p.fy = y; return; } // already running: keep running
   if (R.sev <= cur) return; // never downgrade (a ped running from gunfire does not stop to watch a horn)
-  p.state = 'notice'; p.rk = kind; p.rsev = R.sev; p.fx = x; p.fy = y;
+  p.state = 'notice'; p.rk = kind; p.rsev = R.sev; p.fx = x; p.fy = y; p.byPl = !!byPlayer;
   p.timer = rand(R.delay[0], R.delay[1]) + d / PEDR.noticeDist; p.vx = p.vy = 0;
 }
 // what a ped does once the notice delay is over
@@ -237,17 +246,40 @@ function resolveReact(p) {
   const r = Math.random() * Math.max(0.01, fl + cw + wa + (R.startle ? 1 - fl - cw - wa : 0));
   if (r < fl) { p.state = 'flee'; p.timer = rand(6, 11); p.fa = rand(-1, 1); p.sev = R.sev; }
   else if (r < fl + cw) { p.state = 'cower'; p.timer = rand(1.5, 3.2); p.sev = R.sev; }
-  else if (r < fl + cw + wa) { p.state = 'watch'; p.timer = rand(PEDR.watchT[0], PEDR.watchT[1]); p.sev = 1; p.point = Math.random() < 0.35; }
+  else if (r < fl + cw + wa) {
+    p.state = 'watch'; p.timer = rand(PEDR.watchT[0], PEDR.watchT[1]); p.sev = 1; p.point = Math.random() < 0.35;
+    // D3: a watcher who saw the player do it may phone the police
+    if (p.byPl && WITC.kinds[p.rk] && !WIT.caller && WIT.cool <= 0 && wanted < WITC.maxStars && Math.random() < WITC.chance && los(p.x, p.y, p.fx, p.fy)) {
+      p.state = 'call'; p.timer = rand(WITC.callT[0], WITC.callT[1]); WIT.caller = p; p.point = false; notify('A witness is calling the police');
+    }
+  }
   else { p.state = 'walk'; p.sev = 0; } // startled, carries on
 }
-function alertPeds(x, y, r, fromCop, kind) {
+function alertPeds(x, y, r, fromCop, kind, byPlayer) {
   kind = kind || 'shot';
-  for (const p of peds) { if (p.dead || p.isCop) continue; if (Math.abs(p.x - x) > r || Math.abs(p.y - y) > r) continue; if (hyp(p.x - x, p.y - y) < r) reactPed(p, kind, x, y); }
-  if (kind === 'body' || kind === 'horn') return; // drivers ignore bodies and horns (Phase 3b gives them their own reactions)
-  for (const c of activeCars) if (c.ai && c.driver && !c.driver.isCop && hyp(c.x - x, c.y - y) < r * 0.8) c.ai.panic = rand(6, 10);
+  for (const p of peds) { if (p.dead || p.isCop) continue; if (Math.abs(p.x - x) > r || Math.abs(p.y - y) > r) continue; if (hyp(p.x - x, p.y - y) < r) reactPed(p, kind, x, y, byPlayer); }
+  if (kind === 'body' || kind === 'horn') return; // drivers ignore bodies and horns
+  // drivers: a startle first (hard brake, maybe a horn), then they floor it (panic: fast, ignore lights, swerve round things)
+  for (const c of activeCars) if (c.ai && c.driver && !c.driver.isCop && hyp(c.x - x, c.y - y) < r * 0.8) {
+    if (!(c.ai.panic > 0)) { c.ai.startle = rand(0.2, 0.55); if (Math.random() < 0.5) SND.horn(c.x, c.y, c); }
+    c.ai.panic = rand(6, 10);
+  }
+}
+// the caller finished: one star (never above WITC.maxStars from witnesses)
+function witnessReport(p) {
+  WIT.caller = null; WIT.cool = WITC.cool;
+  if (wanted >= WITC.maxStars || player.dead) return;
+  const s = wanted + 1; heat = Math.max(heat, [0, 1, 4, 9][s]); wanted = s; starPulse = 1.2; SND.star(); spotted();
+  notify('A witness called the police');
+}
+function witnessTick(dt) {
+  if (WIT.cool > 0) WIT.cool -= dt;
+  const c = WIT.caller; if (!c) return;
+  if (c.dead || c.state !== 'call' || peds.indexOf(c) < 0) { WIT.caller = null; WIT.cool = Math.max(WIT.cool, 6); } // cancelled
 }
 // per frame, once: a gun pointed at someone, and the player's car on the sidewalk
 function pedThreats(dt) {
+  witnessTick(dt);
   const P = player;
   if (!P.inCar && !P.dead && P.cur >= 0 && aimHeld()) {
     for (const p of peds) {
@@ -313,6 +345,9 @@ function civAI(p, dt) {
       p.timer -= dt; const ta = Math.atan2(p.fy - p.y, p.fx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 4);
       p.pose = p.point ? 'point' : (p.look.acc === 'phone' ? 'phone' : null);
       if (p.timer <= 0) { p.state = 'recover'; p.timer = rand(PEDR.recoverT[0], PEDR.recoverT[1]) * 0.6; p.sev = 0; } break; }
+    case 'call': { // D3: phone to the ear, half turned away from the scene; witnessReport when done
+      p.timer -= dt; p.pose = 'phone'; const ta = Math.atan2(p.fy - p.y, p.fx - p.x) + 0.9; p.a += wrapA(ta - p.a) * Math.min(1, dt * 3);
+      if (p.timer <= 0) { witnessReport(p); p.state = 'recover'; p.timer = rand(2, 3); p.sev = 0; } break; }
     case 'handsup': { // a gun is on them: freeze with hands up, bolt once it moves away
       p.timer -= dt; p.aimed -= dt; p.pose = 'handsup'; const ta = Math.atan2(p.fy - p.y, p.fx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 8);
       if (p.aimed <= 0 || p.timer <= 0) { p.rk = 'aim'; resolveReact(p); if (p.state === 'watch' || p.state === 'walk') { p.state = 'flee'; p.timer = rand(6, 10); p.fa = rand(-1, 1); } } break; }

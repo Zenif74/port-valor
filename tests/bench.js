@@ -19,7 +19,8 @@ const INIT = `localStorage.clear(); localStorage.setItem('pv.settings', JSON.str
         for (let f = 0; f < N; f++) { const t0 = performance.now(); update(1 / 60); render(); t.push(performance.now() - t0); }
       }
       t.sort((a, b) => a - b); const tr = t.slice(0, Math.floor(t.length * 0.95)); // trimmed: drops the chunk-cache builds a teleport causes
-      out[k] = { trim95: +(tr.reduce((s, v) => s + v, 0) / tr.length).toFixed(3), median: +t[t.length >> 1].toFixed(3), p95: +t[Math.floor(t.length * 0.95)].toFixed(3), mean: +(t.reduce((s, v) => s + v, 0) / t.length).toFixed(2) };
+      const t90 = t.slice(0, Math.floor(t.length * 0.9));
+      out[k] = { trim95: +(tr.reduce((s, v) => s + v, 0) / tr.length).toFixed(3), trim90: +(t90.reduce((s, v) => s + v, 0) / t90.length).toFixed(3), median: +t[t.length >> 1].toFixed(3), p95: +t[Math.floor(t.length * 0.95)].toFixed(3), mean: +(t.reduce((s, v) => s + v, 0) / t.length).toFixed(2) };
     }
     out.counts = { cars: activeCars.length, peds: peds.length, parts: parts.length };
     return out;
