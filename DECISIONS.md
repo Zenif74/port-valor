@@ -638,6 +638,6 @@ nobody looking: lost after 11.1 s (table: 11). **Regression:** 7/8 (flow 6 waits
 0.629/0.613. Some runs crashed the headless browser while the music model setup was finishing in the
 background; the same runs passed afterwards.
 
-**Not yet pushed or deployed** (paused for the night on Dominic's request).
+Pushed and deployed 2026-12-21 after the overnight pause.
 
 **iPad-unverified:** whether baton chases feel fair at 1–2 stars; how the siren modes and stinger pitch sound.
