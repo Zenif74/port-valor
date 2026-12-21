@@ -24,6 +24,15 @@ function onPier(x, y) { for (const p of PIERS) if (x >= p.x && x <= p.x + p.w &&
 function isWater(x, y) { return (x < shoreX(y) || inHarbor(x, y) || x < WX0) && !onPier(x, y); }
 function isSand(x, y) { return !isWater(x, y) && x < shoreX(y) + beachW(y) && !(y > HARBOR.y0 - 120 && y < HARBOR.y1 + 120); }
 function isLand(x, y) { return !isWater(x, y); }
+// 0 = roadway, 1 = sidewalk, 2 = block interior or off-grid (cheap: two nearest-street lookups)
+// XS are evenly spaced, so the nearest column is arithmetic; YS are not, so a 25-unit lookup table gives the nearest row
+let KZ_ROW = null;
+function kerbZone(x, y) {
+  if (!KZ_ROW) { KZ_ROW = new Uint8Array(Math.ceil((YS[YS.length - 1] + 1000) / 25)); for (let k = 0; k < KZ_ROW.length; k++) KZ_ROW[k] = nearIdx(YS, k * 25 + 12.5); }
+  const i = clamp(Math.round((x - XS[0]) / (XS[1] - XS[0])), 0, XS.length - 1), j = KZ_ROW[clamp(Math.floor(y / 25), 0, KZ_ROW.length - 1)];
+  const d = Math.min(Math.abs(x - XS[i]), Math.abs(y - YS[j]));
+  return d < HR ? 0 : d < HR + SWK ? 1 : 2;
+}
 function coastal(x) { return x < XS[0] - HR - SWK; }
 // push a circle out of the water: piers have rails, the shore and the quay walls push back toward land
 function waterPush(x, y, r) {

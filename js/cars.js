@@ -58,7 +58,9 @@ function drawCar(c) {
   const wx = hl - Math.max(9, L * 0.19), wl = Math.min(11.5, L * 0.21), ww = 5.4;
   ctx.fillStyle = '#0e0e0e';
   for (const sx of [1, -1]) for (const sy of [1, -1]) { ctx.save(); ctx.translate(sx * wx, sy * (hw - 1.8)); if (sx > 0) ctx.rotate(c.steer * 0.42); ctx.fillRect(-wl / 2, -ww / 2, wl, ww); ctx.restore(); }
-  // body
+  // body: leans against the wheels (roll sideways, pitch fore-aft), bounces on impacts and kerbs
+  const ro = c.roll || 0, pi = c.pitch || 0, bo = 1 + (c.bob || 0);
+  ctx.translate(-pi * 0.6, ro * 0.6); if (bo !== 1) ctx.scale(bo, bo);
   if (Q.fancy) { const g = ctx.createLinearGradient(0, -hw, 0, hw); g.addColorStop(0, cs.d); g.addColorStop(0.18, cs.m); g.addColorStop(0.5, cs.l); g.addColorStop(0.82, cs.m); g.addColorStop(1, cs.d); ctx.fillStyle = g; }
   else ctx.fillStyle = cs.m;
   rr(ctx, -hl, -hw, L, W, (T === 'van' || T === 'swat') ? 4 : 6.5); ctx.fill();
@@ -71,7 +73,8 @@ function drawCar(c) {
   ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.lineWidth = 0.7;
   if (T !== 'van' && T !== 'swat') { line(ctx, wsF + 1, -hw * 0.38, hl - 4, -hw * 0.3); line(ctx, wsF + 1, hw * 0.38, hl - 4, hw * 0.3); }
   if (T === 'muscle') { ctx.fillStyle = '#1a1a1a'; rr(ctx, hl * 0.45, -3.5, 10, 7, 2); ctx.fill(); }
-  // cabin interior
+  // cabin interior (the cabin and roof lean further than the body)
+  if (ro || pi) ctx.translate(-pi * 0.4, ro * 0.4);
   ctx.fillStyle = '#16181b'; ctx.fillRect(rwB, -hw + 2.2, wsF - rwB, W - 4.4);
   // occupants
   const st = seatLocal(c);
@@ -192,6 +195,20 @@ const HANDLING = {
     steerFall: 0,      // 0 = no speed falloff
   }),
 };
+// body motion drawn by drawCar (pass 2, Phase 2): offsets in world units, rates per s. Visual only.
+HANDLING.body = {
+  roll: 1 / 420,      // sideways lean per unit/s^2 of cornering (speed * yaw rate) ...
+  rollMax: 1.7,       // ... capped here; the cabin and roof lean 1.6x as far as the body
+  pitch: 1 / 520,     // nose lift under acceleration, dip under braking, per unit/s^2 ...
+  pitchMax: 1.5,
+  follow: 9,          // roll and pitch follow their targets this fast
+  bobK: 160, bobD: 9, // impact and curb bounce spring stiffness and damping
+  bobMax: 0.12,       // bounce shown as a scale change of up to 12%
+  curb: 0.035,        // bounce kick for running a kerb at speed (per 100 units/s)
+};
+// skid, smoke and tyre sound share one slip amount (0..1), pass-2 model only
+HANDLING.player.skidSpan = 200; // lateral slip from skidLat to skidLat + span maps to 0..1
+HANDLING.player.spinV = 95;     // launch wheelspin below this speed at full throttle
 // on foot (main.js): speeds in units/s, rates per s
 HANDLING.foot = {
   walk: 96, sprint: 168, aimWalk: 88, // aiming (RMB, firing, or the touch aim stick) slows you to aimWalk and stops sprinting
@@ -255,15 +272,40 @@ function carPhys(c, dt) {
     c.vx = fx * fwd - fy * lat; c.vy = fy * fwd + fx * lat;
     c.x += c.vx * dt; c.y += c.vy * dt; c.speed = fwd; c.lat = lat;
   }
-  // skid marks
-  const sk = (Math.abs(lat) > H.skidLat || (c.hb && Math.abs(fwd) > H.skidHb) || (c.brk > 0.6 && Math.abs(fwd) > H.skidBrk) || (c.thr < 0 && fwd > H.skidRev)) && !c.wreck;
+  // skid marks, smoke and (for the player) tyre sound all read one slip amount
+  const sl = c.wreck ? 0 : slipAmt(c, H, fwd, lat); c.slip = sl;
+  const sk = sl > 0.2;
+  bodyMotion(c, fwd, dt);
   const rl = l2w(c, -c.l * 0.32, -c.w / 2 + 3), rrp = l2w(c, -c.l * 0.32, c.w / 2 - 3);
   if (sk) {
     if (c.skL) { addSkid(c.skL.x, c.skL.y, rl.x, rl.y); addSkid(c.skR.x, c.skR.y, rrp.x, rrp.y); }
     c.skL = rl; c.skR = rrp;
-    if (Math.random() < 0.3) addP({ t: 'smoke', x: rl.x, y: rl.y, vx: rand(-10, 10), vy: rand(-10, 10), life: 0.8, max: 0.8, s: 4, g: 18, c: 200 });
+    if (Math.random() < 0.3 * (H.v2 ? Math.min(1, sl * 1.3) : 1)) addP({ t: 'smoke', x: rl.x, y: rl.y, vx: rand(-10, 10), vy: rand(-10, 10), life: 0.8, max: 0.8, s: 4, g: 18, c: 200 });
   } else { c.skL = null; c.skR = null; }
 }
+function slipAmt(c, H, fwd, lat) {
+  const s = Math.abs(fwd);
+  if (!H.v2) return (Math.abs(lat) > H.skidLat || (c.hb && s > H.skidHb) || (c.brk > 0.6 && s > H.skidBrk) || (c.thr < 0 && fwd > H.skidRev)) ? 1 : 0;
+  let k = clamp((Math.abs(lat) - H.skidLat) / H.skidSpan, 0, 1);
+  if (c.hb && s > H.skidHb) k = Math.max(k, 0.45 + 0.4 * Math.min(1, s / 500));
+  if (c.brk > 0.6 && s > H.skidBrk) k = Math.max(k, 0.35 + 0.3 * Math.min(1, (s - H.skidBrk) / 300));
+  if (c.thr < 0 && fwd > H.skidRev) k = Math.max(k, 0.5);
+  if (c.thr > 0.9 && fwd >= 0 && s < H.spinV) k = Math.max(k, 0.55 * (1 - s / H.spinV)); // launch wheelspin
+  return k;
+}
+// roll, pitch and bounce for drawCar: driven by the same accelerations the physics produced
+function bodyMotion(c, fwd, dt) {
+  const B = HANDLING.body, pv = c.pvFwd === undefined ? fwd : c.pvFwd; c.pvFwd = fwd;
+  if (c.sleep || (c.parked && !c.player && Math.abs(fwd) < 1 && !c.bobV)) return;
+  const along = dt > 0 ? (fwd - pv) / dt : 0, side = fwd * ((c.av || 0) + (c.spin || 0));
+  const k = Math.min(1, B.follow * dt);
+  c.roll = lerp(c.roll || 0, clamp(side * B.roll, -B.rollMax, B.rollMax), k);
+  c.pitch = lerp(c.pitch || 0, clamp(along * B.pitch, -B.pitchMax, B.pitchMax), k);
+  if (c.bob || c.bobV) { c.bobV = (c.bobV || 0) + (-B.bobK * (c.bob || 0) - B.bobD * c.bobV) * dt; c.bob = clamp((c.bob || 0) + c.bobV * dt, -B.bobMax, B.bobMax); if (Math.abs(c.bob) < 0.002 && Math.abs(c.bobV) < 0.02) { c.bob = 0; c.bobV = 0; } }
+  // kerbs: crossing between road and sidewalk at speed gives a small bounce
+  if (Math.abs(fwd) > 90) { const z = kerbZone(c.x, c.y); if (c.zone !== undefined && z !== c.zone) { c.bobV = (c.bobV || 0) + B.curb * Math.abs(fwd) / 100 * (c.player ? 1 : 0.6); if (c.player) SND.kerb(c.x, c.y, Math.abs(fwd)); } c.zone = z; }
+}
+function bump(c, v) { c.bobV = (c.bobV || 0) + Math.min(1.6, v / 260); }
 function carCircles(c) {
   const r = c.w / 2, off = c.l / 2 - r, fx = Math.cos(c.a), fy = Math.sin(c.a);
   return [[c.x + fx * off, c.y + fy * off, 1], [c.x, c.y, 0], [c.x - fx * off, c.y - fy * off, -1]];
@@ -287,10 +329,11 @@ function carWorld(c) {
   }
 }
 function carImpact(c, v, x, y) {
+  if (v > 40) bump(c, v);
   if (v > 70) {
     damageCar(c, (v - 70) * 0.09, null);
     for (let i = 0; i < Math.min(12, v / 25); i++) addP({ t: 'spark', x, y, vx: rand(-200, 200), vy: rand(-200, 200), life: rand(0.15, 0.4), max: 0.4 });
-    if (v > 120) { SND.crash(v, x, y); if (c.player) cam.shake = Math.max(cam.shake, Math.min(12, v / 40)); }
+    if (v > 120) { SND.crash(v, x, y); if (c.player) camKick(Math.min(12, v / 40)); }
     if (c.ai && c.driver && v > 140) c.ai.panic = Math.max(c.ai.panic || 0, 3);
   }
 }
@@ -427,7 +470,7 @@ function laneAI(c, dt, cop) {
     const ob = scanAhead(c, look);
     if (ob < look) desired = Math.min(desired, Math.max(0, ob - c.l / 2 - (cop ? 4 : 12)) * 2.4);
   } else ai.ghost -= dt;
-  if (desired < 5 && Math.abs(c.speed) < 5) { ai.stuckT = (ai.stuckT || 0) + dt; if (ai.stuckT > (cop ? 1.5 : 6) && !(ai.lights.length && lightFor(ai.lights[0].vert) !== 'g')) { ai.ghost = 1.6; ai.stuckT = 0; if (!cop && Math.random() < 0.5) SND.horn(c.x, c.y); } }
+  if (desired < 5 && Math.abs(c.speed) < 5) { ai.stuckT = (ai.stuckT || 0) + dt; if (ai.stuckT > (cop ? 1.5 : 6) && !(ai.lights.length && lightFor(ai.lights[0].vert) !== 'g')) { ai.ghost = 1.6; ai.stuckT = 0; if (!cop && Math.random() < 0.5) SND.horn(c.x, c.y, c); } }
   else ai.stuckT = 0;
   const e = desired - c.speed;
   if (e > 0) { c.thr = clamp(e / 70, 0, 1); c.brk = 0; } else { c.thr = 0; c.brk = clamp(-e / 70, 0, 1); }

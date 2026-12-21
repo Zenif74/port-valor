@@ -456,3 +456,51 @@ and recovers, and no longer pivots at speed; whether 0.7 launch, the 620 corneri
 grip return feel right under a thumb is Dominic's call. Every value is in `HANDLING.player` with a
 comment, and the Debug overlay shows the live numbers on the device. Touch steering uses the same
 `steerInput` rate limit on the point-to-drive target, which may feel slower to respond than before.
+
+## Pass 2, Phase 2 — Driving feedback
+
+**Files:** `js/cars.js` (`slipAmt`, `bodyMotion`, `bump`, `HANDLING.body`, drawCar lean), `js/world.js`
+(`kerbZone`), `js/main.js` (`CAMERA`, `camKick`, `shakeXY`), `js/combat.js` (shake calls),
+`js/audio.js` (`AUDIO.engine`, gears, shift, tyre, horn variants, kerb; bank entries `horn2`, `shift`,
+`kerb`).
+
+- **Body motion (visual only, every moving car).** `bodyMotion` turns the accelerations the physics
+  already produced into `c.roll` (cornering, speed × yaw rate), `c.pitch` (nose lift on throttle, dip
+  under braking) and a spring `c.bob` kicked by impacts over 40 units/s and by crossing a kerb at speed.
+  `drawCar` draws the wheels in place, shifts the body by 0.6 × roll/pitch, the cabin and roof by a
+  further 0.4 ×, and scales by the bounce (≤ 12%). Caps: roll 1.7 units, pitch 1.5 units.
+  `kerbZone(x, y)` classifies road / sidewalk / block in constant time (arithmetic column, 25-unit row
+  table). Parked, sleeping cars skip all of it.
+- **One slip value.** `slipAmt` (0..1) now drives skid marks (> 0.2), smoke probability and the tyre
+  screech level, so they always agree. Sources: lateral slip from 75 to 275 units/s, handbrake above
+  120, hard braking above 260, throttle-reversing, and launch wheelspin below 95 at full throttle (a
+  short chirp and marks off the line). AI cars keep the old yes/no skid test.
+- **Camera (`CAMERA`).** Follow 5/s (was 4). The look-ahead (0.42 s of velocity, capped at 230 units)
+  has its own 1.8/s smoothing, so it swings round in a turn instead of snapping. Zoom uses a smoothed
+  speed and zooms out at 1.4/s, back in at 0.8/s. **Shake** used a fresh random offset every frame
+  (jitter); it is now smooth noise (two incommensurate sines per axis at ~11 Hz) whose amplitude decays
+  exponentially (9/s). All shake sources go through `camKick(amount)`. Side effect: `render` no longer
+  draws random numbers, which shifts the random sequence for everything after it.
+- **Engine.** Five gears with hysteresis (shift up at 5700 rpm only with throttle, down at 2300),
+  an upshift plays a `shift` thump and cuts the engine level for 0.09 s, clutch slip holds 3200 rpm off
+  the line, the handbrake with throttle bounces off a limiter. Engine level now rises with load
+  (throttle × low speed) and drops to 60% on the overrun. Values in `AUDIO.engine`.
+- **Horns.** Pitch by car type (`HORN_RATE`: sports cars higher, vans and SWAT lower), a fixed per-car
+  detune, and car ids alternate between `horn` and a new `horn2` chord. AI honks use the same.
+- **Kerbs** play a low `kerb` thump for the player's car (rate-limited to one per 0.12 s).
+
+**Measured:** in-game trace of a full-throttle run from rest in a sedan: shifts at 96, 183, 274 and
+371 units/s; rpm stays 3,100–5,400 after the launch; pitch +0.47 at launch, falling to +0.13 near top
+speed; zoom eases 0.94 → 0.63; look-ahead grows to 143 units. Turning at speed: roll −0.22, slip 0.13,
+tyre gain 0.033. `camKick(12)` produces offsets of 3.0 → 0.4 over 0.2 s. Handling numbers unchanged
+from Phase 1 (`tests/handling.js`); AI 20 s: worst stall 0.2 s, 0.02 flips/s.
+**Performance:** startup offline 110 ms to menu; gesture → bank ready 449 → **501 ms** (+12%, three
+new buffers; budget 561). Frame cost: with `render`'s old random draws put back so both builds see
+the same world, downtown and uptown are within the benchmark's ±8% noise of Phase 1 (0.84–0.85 vs
+0.87–0.94 downtown, 0.59–0.62 vs 0.66–0.69 uptown, ms). Isolated costs: `bodyMotion` ≈ 0.03 ms per
+frame downtown; `kerbZone` was 0.04–0.06 ms with a linear search and is now below noise. Voices
+unchanged (stress peak 21 SFX + 18 music). Regression 7/8 (flow 6 waits for Phase 5).
+
+**iPad-unverified:** whether the lean reads at iPad scale, how the camera swing and the new shake feel,
+and every sound (shift thump, tyre level, horns, kerb). Shake may feel softer than the old jitter.
+If so, raise `camKick` amounts or `CAMERA.shakeHz`.

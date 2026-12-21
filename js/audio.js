@@ -180,6 +180,9 @@ const BANK = {
   glass: [1.1, X => { nz(X, 0, 0.12, { type: 'highpass', f: 3000, g: 0.6 }); for (let i = 0; i < 22; i++) tn(X, Math.random() * 0.6, 0.06 + Math.random() * 0.12, { f: 2500 + Math.random() * 5500, g: 0.12 + Math.random() * 0.1 }); }],
   boom: [3.2, X => { const d = shaper(X, 2.2); nz(X, 0, 0.09, { type: 'highpass', f: 700, g: 1, to: d }); nz(X, 0, 2.6, { type: 'lowpass', f: 420, f2: 55, g: 1.4, src: 'b', to: d }); tn(X, 0, 1.7, { f: 56, f2: 18, g: 1.4, to: d }); nz(X, 0.02, 3, { type: 'lowpass', f: 130, g: 0.6, src: 'b' }); for (let i = 0; i < 46; i++) { const t = 0.08 + Math.pow(Math.random(), 1.6) * 2.4; nz(X, t, 0.012 + Math.random() * 0.03, { type: 'bandpass', f: 1800 + Math.random() * 3500, q: 2, g: 0.35 * (1 - t / 2.6) }); } }],
   crackle: [0.7, X => { for (let i = 0; i < 14; i++) nz(X, Math.random() * 0.6, 0.008 + Math.random() * 0.02, { type: 'bandpass', f: 1500 + Math.random() * 3500, q: 2, g: 0.3 + Math.random() * 0.4 }); }],
+  horn2: [0.5, X => { tn(X, 0, 0.48, { type: 'square', f: 370, g: 0.3, hold: 0.38, lp: 1900 }); tn(X, 0, 0.48, { type: 'sawtooth', f: 466, g: 0.2, hold: 0.38, lp: 1700 }); }],
+  shift: [0.18, X => { tn(X, 0, 0.12, { f: 95, f2: 48, g: 0.9 }); nz(X, 0, 0.05, { type: 'bandpass', f: 1400, q: 2, g: 0.35 }); nz(X, 0.01, 0.12, { type: 'lowpass', f: 380, g: 0.5, src: 'p' }); }],
+  kerb: [0.22, X => { tn(X, 0, 0.16, { f: 70, f2: 38, g: 1 }); nz(X, 0, 0.1, { type: 'lowpass', f: 700, g: 0.7, src: 'p' }); nz(X, 0.06, 0.08, { type: 'lowpass', f: 500, g: 0.4, src: 'p' }); }],
   horn: [0.5, X => { tn(X, 0, 0.48, { type: 'square', f: 415, g: 0.32, hold: 0.38, lp: 2200 }); tn(X, 0, 0.48, { type: 'square', f: 523, g: 0.26, hold: 0.38, lp: 2200 }); }],
   alarm: [1.25, X => { for (let i = 0; i < 8; i++) tn(X, i * 0.15, 0.15, { type: 'square', f: i % 2 ? 1300 : 900, g: 0.35, hold: 0.12, lp: 2600 }); }],
   // footsteps
@@ -281,7 +284,10 @@ const SND = {
     if (k === 3) { for (let i = 0; i < 3; i++) sfx('magin', undefined, undefined, { g: 0.5, delay: 0.2 + i * r * 0.22, verb: 0.05, rate: 0.8 }); sfx('pump', undefined, undefined, { g: 0.7, delay: r * 0.82, verb: 0.05 }); return; }
     sfx('magout', undefined, undefined, { g: 0.6, verb: 0.05 }); sfx('magin', undefined, undefined, { g: 0.7, delay: r * 0.55, verb: 0.05 }); sfx('rack', undefined, undefined, { g: 0.6, delay: r * 0.82, verb: 0.05 });
   },
-  horn(x, y) { sfx('horn', x, y, { g: 0.75, verb: 0.15, vary: 0.02 }); },
+  // horns differ by car: type sets the pitch, the car id picks one of two horns and a fixed small detune
+  horn(x, y, c) { const r = c ? (HORN_RATE[c.type] || 1) * (1 + ((c.id * 37) % 9 - 4) * 0.01) : 1; sfx(c && c.id % 2 ? 'horn2' : 'horn', x, y, { g: 0.75, verb: 0.15, vary: c ? 0 : 0.02, rate: r }); },
+  shift(x, y) { sfx('shift', x, y, { g: 0.4, verb: 0, vary: 0.06 }); },
+  kerb(x, y, v) { if (AUD.kerbT > 0) return; AUD.kerbT = 0.12; sfx('kerb', x, y, { g: Math.min(0.7, 0.2 + v / 900), verb: 0.02, vary: 0.1 }); },
   alarm(x, y) { sfx('alarm', x, y, { g: 0.7, verb: 0.2, vary: 0 }); },
   thud(x, y) { sfx('thud', x, y, { g: 0.9, verb: 0.1 }); },
   step(x, y, run) { sfx('step' + ri(0, 2), x, y, { g: run ? 0.32 : 0.2, verb: 0.03, vary: 0.12 }); },
@@ -321,11 +327,23 @@ function buildLoops() {
   { const n = loopNoise(AUD.np), bp = bq('bandpass', 520, 0.5), g = gainN(0); n.connect(bp); bp.connect(g); g.connect(B.amb); L.air = { g }; }
   AUD.L = L;
 }
+const HORN_RATE = { sport: 1.18, hatch: 1.1, taxi: 1.04, van: 0.82, swat: 0.74, pickup: 0.9, suv: 0.92, muscle: 0.86, police: 0.95 };
+// engine model (pass 2, Phase 2): gears with hysteresis, a shift thump and a short throttle cut on upshifts
+AUDIO.engine = {
+  gears: [0.2, 0.38, 0.57, 0.77, 1.02], // top of each gear as a fraction of the car's top speed
+  idle: 850, red: 6200,  // rpm range inside a gear
+  up: 5700, down: 2300,  // shift points (rpm); hysteresis keeps it from hunting
+  cut: 0.09,             // throttle cut on an upshift, s
+  launchRpm: 3200,       // clutch slip from rest at full throttle
+  gain: 0.085, load: 0.085, overrun: 0.6, // base level, extra at full load, level multiplier off throttle at speed
+  tyre: 0.22,            // tyre screech level at slip amount 1
+};
 const ENGINE = { sport: [1.25, 1.35, 0.95], muscle: [0.78, 0.9, 1.25], van: [0.7, 0.7, 0.9], swat: [0.62, 0.7, 1.05], suv: [0.86, 0.9, 1], pickup: [0.8, 0.85, 1.05], police: [1.05, 1.1, 1.05], hatch: [1.12, 1.05, 0.85] };
 function tri(x) { const f = x - Math.floor(x); return f < 0.5 ? f * 2 : 2 - f * 2; }
 function audioUpdate(dt) {
   if (!AC || !AUD.L) return;
   const L = AUD.L, t = AC.currentTime, playing = started && !paused;
+  if (AUD.kerbT > 0) AUD.kerbT -= dt;
   musicTick();
   const f = player.inCar || player;
   // listener velocity (for doppler)
@@ -334,18 +352,28 @@ function audioUpdate(dt) {
   // --- engine & tyres
   const c = playing && !player.dead ? player.inCar : null, E = L.eng;
   if (c && !c.wreck) {
-    const ch = ENGINE[c.type] || [1, 1, 1], s = Math.abs(c.speed), r = clamp(s / c.T.max, 0, 1.05);
-    const gear = Math.min(4, Math.floor(r * 5 * 0.999)), fr = r * 5 - gear;
-    let rpm = c.speed < -8 ? 1100 + s * 7 : gear === 0 ? 850 + fr * 4600 : 2500 + fr * 3500;
-    if (c.thr > 0 && s < 40) rpm = 2400; if (c.hb && c.thr > 0) rpm = Math.max(rpm, 4600);
-    E.rpm = lerp(E.rpm, rpm, Math.min(1, dt * (rpm > E.rpm ? 5 : 9))); E.gear = gear;
+    const ch = ENGINE[c.type] || [1, 1, 1], EA = AUDIO.engine, G = EA.gears, s = Math.abs(c.speed), top = c.T.max * (HANDLING.player.topMul || 1), r = clamp(s / top, 0, 1.05);
+    if (E.car !== c) { E.car = c; E.gear = 0; E.cutT = 0; }
+    let gear = E.gear || 0;
+    const rpmIn = g => { const lo = g ? G[g - 1] : 0; return EA.idle + clamp((r - lo * 0.55) / (G[g] - lo * 0.55), 0, 1.06) * (EA.red - EA.idle); };
+    if (c.speed < -8) gear = 0;
+    else { while (gear < G.length - 1 && rpmIn(gear) > EA.up && c.thr > 0) { gear++; E.cutT = EA.cut; SND.shift(c.x, c.y); }
+      while (gear > 0 && rpmIn(gear) < EA.down) gear--; }
+    E.gear = gear;
+    let rpm = c.speed < -8 ? 1100 + s * 7 : rpmIn(gear);
+    if (c.thr > 0 && gear === 0 && s < 60) rpm = Math.max(rpm, EA.launchRpm * (0.6 + 0.4 * c.thr)); // clutch slip off the line
+    if (c.hb && c.thr > 0) rpm = Math.max(rpm, 4600 + 300 * Math.sin(t * 40)); // bouncing off the limiter
+    E.rpm = lerp(E.rpm, rpm, Math.min(1, dt * (rpm > E.rpm ? 6 : 10)));
+    if (E.cutT > 0) E.cutT -= dt;
+    const load = c.thr > 0 && E.cutT <= 0 ? c.thr * (0.55 + 0.45 * (1 - r)) : 0, over = c.thr <= 0 && s > 60;
     const fq = E.rpm / 30 * ch[0];
     E.o1.frequency.setTargetAtTime(fq, t, 0.03); E.o2.frequency.setTargetAtTime(fq * 1.008, t, 0.03); E.sub.frequency.setTargetAtTime(fq / 2, t, 0.03); E.lfo.frequency.setTargetAtTime(fq / 2, t, 0.03);
-    E.lp.frequency.setTargetAtTime(260 + E.rpm * 0.22 * (c.thr > 0 ? 1.7 : 0.9) * ch[1], t, 0.05);
-    E.g.gain.setTargetAtTime((0.09 + (c.thr > 0 ? 0.07 : 0)) * ch[2], t, 0.08);
-    E.ng.gain.setTargetAtTime(c.thr > 0 ? 0.05 + r * 0.06 : 0.015, t, 0.1);
-    const slip = Math.abs(c.lat), sk = Math.min(1, clamp((slip - 80) / 260, 0, 1) + (c.hb && s > 120 ? 0.45 : 0) + (c.brk > 0.6 && s > 260 ? 0.35 : 0));
-    L.tyre.g.gain.setTargetAtTime(sk * 0.2, t, 0.05); L.tyre.f1.frequency.setTargetAtTime(1700 + slip * 1.4, t, 0.1);
+    E.lp.frequency.setTargetAtTime(260 + E.rpm * 0.22 * (0.85 + load * 1.1) * ch[1], t, 0.05);
+    E.g.gain.setTargetAtTime((EA.gain + EA.load * load) * (over ? EA.overrun : 1) * ch[2], t, E.cutT > 0 ? 0.015 : 0.08);
+    E.ng.gain.setTargetAtTime(load > 0 ? 0.03 + load * 0.04 + r * 0.04 : 0.012, t, 0.1);
+    // tyres: the same slip amount that draws skid marks and smoke
+    const slip = Math.abs(c.lat || 0), sk = clamp(c.slip || 0, 0, 1);
+    L.tyre.g.gain.setTargetAtTime(sk * EA.tyre, t, 0.04); L.tyre.f1.frequency.setTargetAtTime(1650 + slip * 1.2 + s * 0.4, t, 0.1); L.tyre.f2.frequency.setTargetAtTime(2600 + slip * 0.8, t, 0.1);
   } else { E.g.gain.setTargetAtTime(0, t, 0.08); E.ng.gain.setTargetAtTime(0, t, 0.08); L.tyre.g.gain.setTargetAtTime(0, t, 0.05); }
   // --- siren (nearest active), with doppler shift and stereo position
   let sc = null, sd = 1e9;

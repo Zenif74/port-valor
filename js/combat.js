@@ -25,7 +25,7 @@ function bleed(x, y, dx, dy, n) {
 function sparks(x, y, dx, dy, n) { for (let i = 0; i < n; i++) addP({ t: 'spark', x, y, vx: -dx * rand(60, 220) + rand(-120, 120), vy: -dy * rand(60, 220) + rand(-120, 120), life: rand(0.1, 0.3), max: 0.3 }); addP({ t: 'dust', x, y, vx: -dx * 20, vy: -dy * 20, life: 0.5, max: 0.5, s: 3 }); }
 function floatText(x, y, text, col) { floats.push({ x, y, text, col: col || '#7ee07e', life: 1.4 }); }
 function explode(x, y, src) {
-  SND.boom(x, y); cam.shake = Math.max(cam.shake, 20 * vol(x, y));
+  SND.boom(x, y); camKick(20 * vol(x, y));
   addP({ t: 'flash', x, y, vx: 0, vy: 0, life: 0.25, max: 0.25, s: 90, a: 0 });
   for (let i = 0; i < 30; i++) addP({ t: 'fire', x: x + rand(-15, 15), y: y + rand(-15, 15), vx: rand(-160, 160), vy: rand(-160, 160), life: rand(0.4, 1.0), max: 1, s: rand(8, 18) });
   for (let i = 0; i < 24; i++) addP({ t: 'smoke', x: x + rand(-20, 20), y: y + rand(-20, 20), vx: rand(-60, 60), vy: rand(-60, 60), life: rand(1.5, 3), max: 3, s: rand(10, 18), g: 14, c: 40 });
@@ -128,7 +128,7 @@ function meleeHit(src) {
   }
   if (!best) { SND.whoosh(src.x, src.y); return null; }
   const ux = (best.x - src.x) / (bd || 1), uy = (best.y - src.y) / (bd || 1);
-  SND.punch(best.x, best.y); cam.shake = Math.max(cam.shake, 2.5);
+  SND.punch(best.x, best.y); camKick(2.5);
   addP({ t: 'impact', x: best.x - ux * 4, y: best.y - uy * 4, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 8 });
   best.x += ux * 5; best.y += uy * 5; best.flinch = 0.2;
   if (best.npc) { best.a = Math.atan2(-uy, -ux); return best; } // mission contacts react but cannot be beaten (guns cannot hurt them either)

@@ -61,7 +61,7 @@ function startBail(c) {
   player.vx = c.vx * 0.4 + sx * imp; player.vy = c.vy * 0.4 + sy * imp;
   player.a = c.a - PI / 2; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
   player.seq = { c, type: 'bail', phase: 'tumble', t: 0, total: 0, speed: sp, dur: clamp(0.6 + sp / 700, 0.6, 1.2) };
-  SND.door(c.x, c.y); SND.thud(player.x, player.y); cam.shake = Math.max(cam.shake, Math.min(10, 3 + sp / 80));
+  SND.door(c.x, c.y); SND.thud(player.x, player.y); camKick(Math.min(10, 3 + sp / 80));
   carLabel.t = 0; touchReset();
 }
 function runBail(dt) {
@@ -137,7 +137,7 @@ function runSeq(dt) {
       let pk = 0; for (const h of hits) { const u = (S.t - h + 0.12) / 0.2; if (u > 0 && u < 1) pk = Math.sin(u * PI); }
       player.pose = 'punch'; player.punch = pk;
       for (let i = 0; i < hits.length; i++) if (S.punches === i && S.t >= hits[i]) {
-        S.punches++; SND.punch(d.x, d.y); cam.shake = Math.max(cam.shake, 4); d.snap = 0.12;
+        S.punches++; SND.punch(d.x, d.y); camKick(4); d.snap = 0.12;
         addP({ t: 'impact', x: d.x, y: d.y, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 9 });
         if (Math.random() < 0.6) bleed(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
         d.hp -= 8;
@@ -169,7 +169,7 @@ function runSeq(dt) {
     case 'close': {
       c.door = 1 - ease(S.t / 0.25);
       if (S.t >= 0.25) {
-        c.door = 0; SND.slam(c.x, c.y); cam.shake = Math.max(cam.shake, 2);
+        c.door = 0; SND.slam(c.x, c.y); camKick(2);
         c.ai = null; c.parked = false; c.sleep = false; c.temp = false; c.siren = false; c.deployed = true;
         player.seq = null; player.under = false; player.hidden = true;
         carLabel.text = c.T.name; carLabel.t = 3;
@@ -224,7 +224,7 @@ function handleShooting(dt) {
   addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, a: ang });
   addP({ t: 'smoke', x: ox, y: oy, vx: Math.cos(ang) * 30, vy: Math.sin(ang) * 30, life: 0.6, max: 0.6, s: 3, g: 10, c: 170 });
   if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP({ t: 'shell', x: player.x + Math.cos(ang) * 8, y: player.y + Math.sin(ang) * 8, vx: -Math.sin(ang) * rand(60, 110) + rand(-20, 20), vy: Math.cos(ang) * rand(60, 110) + rand(-20, 20), life: 2.5, max: 2.5, r: rand(0, TAU) });
-  SND.shot(player.cur, ox, oy); cam.shake = Math.max(cam.shake, w.recoil);
+  SND.shot(player.cur, ox, oy); camKick(w.recoil);
   alertPeds(ox, oy, 480);
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
   if (am.mag === 0 && am.res > 0) startReload();
@@ -264,7 +264,7 @@ function updatePlayer(dt) {
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
     c.braking = (dn && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;
-    if (keysPressed.KeyH) { SND.horn(c.x, c.y); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120); }
+    if (keysPressed.KeyH) { SND.horn(c.x, c.y, c); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120); }
     if (c.isCop && keysPressed.KeyG) { c.siren = !c.siren; SND.ui(); }
     handleShooting(dt);
     if (keysPressed.KeyF || keysPressed.KeyE) startExit();
@@ -372,22 +372,48 @@ function update(dt) {
   if (player.inCar) for (let i = pickups.length - 1; i >= 0; i--) { const p = pickups[i]; if (hyp(p.x - player.inCar.x, p.y - player.inCar.y) < 34 && collect(p) !== false) pickups.splice(i, 1); }
   updateWanted(dt); updateHeli(dt); updateFx(dt);
   // camera
-  let tx = f.x, ty = f.y, tz = 1.45;
-  if (player.inCar) { const c = player.inCar; tx += c.vx * 0.35; ty += c.vy * 0.35; tz = 1.1 - Math.min(0.38, Math.abs(c.speed) / 1300); }
-  else if (!player.dead) { tx += clamp(mouse.wx - player.x, -300, 300) * 0.18; ty += clamp(mouse.wy - player.y, -300, 300) * 0.18; }
+  const CM = CAMERA; let tx = f.x, ty = f.y, tz = 1.45, lx = 0, ly = 0;
+  if (player.inCar) { const c = player.inCar, v = hyp(c.vx, c.vy), m = v * CM.lead > CM.leadMax ? CM.leadMax / (v * CM.lead) : 1; lx = c.vx * CM.lead * m; ly = c.vy * CM.lead * m; cam.spd = lerp(cam.spd || 0, Math.abs(c.speed), Math.min(1, dt * CM.speedFollow)); tz = CM.carZoom - Math.min(CM.zoomOut, cam.spd / CM.zoomSpeed); }
+  else { cam.spd = 0; if (!player.dead) { lx = clamp(mouse.wx - player.x, -300, 300) * 0.18; ly = clamp(mouse.wy - player.y, -300, 300) * 0.18; } }
+  // the look-ahead has its own, slower smoothing, so a turn swings the view round instead of snapping it
+  const lk = Math.min(1, dt * (player.inCar ? CM.leadFollow : CM.footLeadFollow)); cam.lx = lerp(cam.lx || 0, lx, lk); cam.ly = lerp(cam.ly || 0, ly, lk);
+  tx += cam.lx; ty += cam.ly;
   if (player.seq && player.seq.type === 'hijack' && player.seq.phase !== 'approach') tz = 1.8;
   if (STORY.cut && STORY.cut.focus) { tx = STORY.cut.focus.x; ty = STORY.cut.focus.y + 20; tz = 1.9; }
   if (touchOn() && !player.inCar) tz *= 0.92;
-  const k = Math.min(1, dt * 4); cam.x = lerp(cam.x, tx, k); cam.y = lerp(cam.y, ty, k); if (keys.Equal || keys.NumpadAdd) zoomMul = Math.min(1.8, zoomMul + dt); if (keys.Minus || keys.NumpadSubtract) zoomMul = Math.max(0.45, zoomMul - dt);
-  cam.zoom = lerp(cam.zoom, tz * zoomMul * SET.zoom * Math.min(1, Math.max(0.72, Math.min(VW / 1400, VH / 800))), Math.min(1, dt * 2));
-  cam.shake = Math.max(0, cam.shake - dt * 30);
+  const k = Math.min(1, dt * CM.follow); cam.x = lerp(cam.x, tx, k); cam.y = lerp(cam.y, ty, k); if (keys.Equal || keys.NumpadAdd) zoomMul = Math.min(1.8, zoomMul + dt); if (keys.Minus || keys.NumpadSubtract) zoomMul = Math.max(0.45, zoomMul - dt);
+  const zt = tz * zoomMul * SET.zoom * Math.min(1, Math.max(0.72, Math.min(VW / 1400, VH / 800)));
+  cam.zoom = lerp(cam.zoom, zt, Math.min(1, dt * (zt < cam.zoom ? CM.zoomOutRate : CM.zoomInRate)));
+  // shake: amplitude decays exponentially; the offset itself is smooth low-frequency noise (see render)
+  cam.shake = cam.shake > 0.05 ? cam.shake * Math.exp(-dt * CM.shakeDecay) : 0; cam.shT = (cam.shT || 0) + dt;
   listener.x = cam.x; listener.y = cam.y;
+}
+// camera tuning (pass 2, Phase 2). Times in s, rates per s, distances in world units.
+const CAMERA = {
+  follow: 5,            // camera position follows its target this fast
+  lead: 0.42,           // in a car, look ahead by velocity x this many seconds ...
+  leadMax: 230,         // ... up to this far
+  leadFollow: 1.8,      // the look-ahead itself eases this slowly (swings round in turns)
+  footLeadFollow: 4,    // on foot the mouse/aim look-ahead eases faster
+  carZoom: 1.1, zoomOut: 0.38, zoomSpeed: 1300, // zoom = carZoom - min(zoomOut, speed / zoomSpeed)
+  speedFollow: 1.5,     // the speed used for zoom is smoothed, so braking does not jerk the zoom
+  zoomOutRate: 1.4, zoomInRate: 0.8, // zooming out (speeding up) is quicker than zooming back in
+  shakeDecay: 9,        // shake amplitude halves in ~0.08 s
+  shakeHz: 11,          // shake noise frequency
+};
+// camera kick: shake amplitude in screen units (takes the larger of the current and the new one)
+function camKick(a) { cam.shake = Math.max(cam.shake, a); }
+// smooth shake offset: two incommensurate sines per axis, so it wobbles instead of jittering every frame
+function shakeXY() {
+  if (!cam.shake) return [0, 0];
+  const t = (cam.shT || 0) * CAMERA.shakeHz * TAU, a = cam.shake * 0.5;
+  return [a * (Math.sin(t) * 0.6 + Math.sin(t * 1.73 + 1.1) * 0.4), a * (Math.sin(t * 1.21 + 2.3) * 0.6 + Math.sin(t * 2.07 + 0.4) * 0.4)];
 }
 // ---------- render ----------
 const tmpVis = [];
 function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#1c3c52'; ctx.fillRect(0, 0, VW, VH);
-  const z = cam.zoom, sx = (Math.random() - 0.5) * cam.shake, sy = (Math.random() - 0.5) * cam.shake;
+  const z = cam.zoom, sh = shakeXY(), sx = sh[0], sy = sh[1];
   const cx = cam.x + sx / z, cy = cam.y + sy / z;
   ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (VW / 2 - cx * z), DPR * (VH / 2 - cy * z));
   const hw = VW / 2 / z, hh = VH / 2 / z, vx0 = cx - hw, vy0 = cy - hh, vx1 = cx + hw, vy1 = cy + hh;
