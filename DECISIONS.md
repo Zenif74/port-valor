@@ -504,3 +504,53 @@ unchanged (stress peak 21 SFX + 18 music). Regression 7/8 (flow 6 waits for Phas
 **iPad-unverified:** whether the lean reads at iPad scale, how the camera swing and the new shake feel,
 and every sound (shift thump, tyre level, horns, kerb). Shake may feel softer than the old jitter.
 If so, raise `camKick` amounts or `CAMERA.shakeHz`.
+
+## Pass 2, Phase 3a — Pedestrian reactions
+
+Phase 3 was split up front (see the top of Pass 2): 3a peds, 3b drivers, witnesses and gangs.
+
+**Files:** `js/peds.js` (`REACT`, `PEDR`, `reactPed`, `resolveReact`, `pedThreats`, `nearBody`, new
+states and poses, spawn checks, district looks), `js/main.js` (sort-and-sweep separation,
+`pedThreats` call, alert kinds), `js/combat.js` and `js/cars.js` (alert kinds); new `tests/peds.js`.
+
+- **Staged reactions.** `alertPeds(x, y, r, fromCop, kind)` takes a kind (`horn`, `punch`, `body`,
+  `hijack`, `car`, `aim`, `shot`, `boom`; default `shot`, so old callers behave like gunfire). Each ped
+  in range goes to **notice**: they stop and turn to the source for 0.05–0.5 s plus distance / 1500 s,
+  so the reaction ripples outward. Then `resolveReact` picks **flee**, **cower** or **watch** (stand and
+  gawk, a third of them pointing) from the kind's weights in `REACT`; bold peds (seed < 0.2) watch more,
+  fearful ones (> 0.85) cower more, and nobody watches gunfire within 140 units. A horn mostly just
+  startles (they look, then walk on). After fleeing, peds **recover**: they walk away from the scene
+  for 2–4 s, glancing back, then rejoin the sidewalk loop. Severity (`REACT[k].sev`) stops downgrades: a
+  ped running from gunfire ignores a horn; a ped watching a fist fight still runs when shooting starts.
+  Being hit still calls `startFlee` directly (immediate, as before).
+- **Gun aimed at a ped** (`pedThreats`): while `aimHeld()` with a gun out, peds within 320 units and
+  ±0.24 rad of the aim raise their hands (`handsup` pose) and stay frozen while the aim stays on them;
+  when it moves off they bolt (80%) or cower.
+- **Car on the sidewalk:** when the player's car is on a sidewalk (`kerbZone` = 1) above 80 units/s,
+  peds in its path (150 units + 0.25 s of speed ahead, car half-width + 12 either side) dive sideways for
+  0.55 s at 2.6× walking speed, then flee or watch.
+- **Bodies:** walking peds look for a body within 95 units every 0.5–0.9 s; a body draws reactions from
+  at most six peds, so one corpse does not empty the street for good. Killing someone alerts 380 units
+  as `body` (it used to be a full flee); the gunshot that caused it has already alerted as `shot`.
+- **Drivers** still panic exactly as before for every kind except `body` and `horn` (Phase 3b gives
+  them their own reactions).
+- **D9:** every moving civilian now runs `pushObj` against buildings (it was only fleeing or running
+  ones); a dodging ped that hits a wall reverses. Spawns inside a building or in water are rejected.
+- **Separation:** sort-and-sweep on x instead of testing every pair, same push rule.
+- **District variety:** uptown peds carry shopping bags or wear coats more (30%); 14% of suburban peds
+  are joggers (sports tops, light shoes, 62–78 units/s, running animation on the sidewalk loop).
+
+**Checks (`node tests/peds.js`):** 14 peds 40–430 units from a source, per kind, 1 s later:
+shot → 8 flee, 5 cower, 1 watch; punch → 8 flee, 6 watch; explosion → 9 flee, 5 cower; horn → 9 walk
+on, 4 watch, 1 flee. All 14 are in `notice` at 120 ms (none flee instantly); notice delay 0.22 s
+nearest → 0.54 s farthest. All 14 back on the sidewalk loop within 20 s. Gunpoint: `handsup` while
+aimed, `flee` 0.7 s after the aim moves off. Sidewalk car at 260 units/s: the ped dodges, then watches,
+and is not hit (100 hp). Body: of six walkers passing a body, five reacted (2 watch, 1 flee, 2 still
+noticing) within 1.5 s. 25 s of city life downtown (up to 69 peds): 0 of 6,396 samples inside a
+building, 0 overlapping pairs under 7 units.
+**Performance (bench.js trimmed means, ms):** downtown 0.819, uptown 0.768, suburbs 0.628, coast 0.445,
+all at or under the Phase 2 numbers despite `pushObj` for every walker. Startup untouched by this
+phase. Regression 7/8 (flow 6 waits for Phase 5).
+
+**iPad-unverified:** how readable the poses are at iPad scale (hands up, pointing); whether the
+notice pause feels natural or sluggish (`REACT[k].delay`, `PEDR.noticeDist`).

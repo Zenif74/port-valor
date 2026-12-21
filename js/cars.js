@@ -398,7 +398,7 @@ function hitPedByCar(p, c, v) {
   c.vx *= 0.93; c.vy *= 0.93; damageCar(c, 2, null);
   if (p.hp <= 0) killPed(p, c.player ? player : null, 0, 0, 0);
   else if (c.player && p.isCop) crime('assault');
-  alertPeds(p.x, p.y, 260);
+  alertPeds(p.x, p.y, 260, false, 'car');
 }
 
 // ---------------- lane-following AI ----------------

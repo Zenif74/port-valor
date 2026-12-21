@@ -117,7 +117,7 @@ function runSeq(dt) {
           const d = makePed(c.driver.look, 0, 0, c.driver.isCop); d.state = 'dragged'; d.pose = 'flail'; S.drv = d; peds.push(d);
           const wasCop = c.isCop;
           if (copsWitness(player.x, player.y, 600) || wasCop) crime(wasCop ? 'copcar' : 'hijack');
-          c.driver = null; alertPeds(c.x, c.y, 200);
+          c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack');
           next('grab');
         } else next('enter');
       }
@@ -264,7 +264,7 @@ function updatePlayer(dt) {
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
     c.braking = (dn && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;
-    if (keysPressed.KeyH) { SND.horn(c.x, c.y, c); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120); }
+    if (keysPressed.KeyH) { SND.horn(c.x, c.y, c); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120, false, 'horn'); }
     if (c.isCop && keysPressed.KeyG) { c.siren = !c.siren; SND.ui(); }
     handleShooting(dt);
     if (keysPressed.KeyF || keysPressed.KeyE) startExit();
@@ -310,6 +310,7 @@ function collect(p) {
   }
 }
 
+const sepList = [];
 // ---------- world management ----------
 let spawnT = 0, zoomMul = 1;
 function manage(dt) {
@@ -357,13 +358,17 @@ function update(dt) {
     }
   }
   carCar(); carPeds();
+  pedThreats(dt);
   for (const p of peds) updatePed(p, dt);
-  // ped separation
-  for (let i = 0; i < peds.length; i++) {
-    const a = peds[i]; if (a.dead || a.state === 'dragged' || a.state === 'ragdoll') continue;
-    for (let j = i + 1; j < peds.length; j++) {
-      const b = peds[j]; if (b.dead || b.state === 'dragged' || b.state === 'ragdoll') continue;
-      const dx = a.x - b.x, dy = a.y - b.y; if (Math.abs(dx) > 12 || Math.abs(dy) > 12) continue;
+  // ped separation: sort-and-sweep on x (O(n log n) plus close pairs) instead of testing every pair
+  const SP = sepList; SP.length = 0;
+  for (const a of peds) if (!(a.dead || a.state === 'dragged' || a.state === 'ragdoll')) SP.push(a);
+  SP.sort((a, b) => a.x - b.x);
+  for (let i = 0; i < SP.length; i++) {
+    const a = SP[i];
+    for (let j = i + 1; j < SP.length; j++) {
+      const b = SP[j], dx = a.x - b.x; if (dx < -12) break;
+      const dy = a.y - b.y; if (Math.abs(dy) > 12) continue;
       const d = hyp(dx, dy); if (d < 11 && d > 0.01) { const p = (11 - d) / 2; a.x += dx / d * p; a.y += dy / d * p; b.x -= dx / d * p; b.y -= dy / d * p; }
     }
     if (!player.inCar && !player.hidden) { const dx = a.x - player.x, dy = a.y - player.y, d = hyp(dx, dy); if (d < 12 && d > 0.01) { a.x += dx / d * (12 - d); a.y += dy / d * (12 - d); } }

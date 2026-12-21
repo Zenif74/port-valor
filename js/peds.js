@@ -28,9 +28,12 @@ function randomLook(dist) {
     L.topC = pick(TOPC); L.pantC = pick(PANTC);
     L.acc = pick([null, null, null, 'backpack', 'phone', fem ? 'bag' : null, 'backpack', fem ? 'bag' : 'phone']);
   }
+  // district flavour: uptown shoppers carry bags and wear coats; the suburbs have joggers
+  if (dist === 1 && L.top !== 'suit' && Math.random() < 0.3) { if (Math.random() < 0.5) L.acc = 'bag'; else L.top = pick(['coat', 'jacket']); }
   L.shoeC = pick(SHOEC);
   if (L.top === 'dress') L.pantC = L.topC;
   L.speed = rand(30, 44);
+  if (dist === 2 && Math.random() < 0.14) { L.jog = true; L.top = pick(['tank', 'tee', 'hoodie']); L.acc = null; L.shoeC = pick(['#eeeeee', '#d0d0d0', '#8a1c1c']); L.speed = rand(62, 78); }
   if (L.hairC === '#bdbdbd' || L.hairC === '#7d7d7d') L.speed *= 0.8;
   return finishLook(L);
 }
@@ -83,7 +86,7 @@ function drawPed(p) {
   const L = p.look, s = L.build * (p.isPlayer ? 1.04 : 1);
   ctx.save(); ctx.translate(p.x, p.y);
   if (p.dead || p.state === 'ragdoll') { drawBody(p, s); ctx.restore(); return; }
-  const cr = (p.pose === 'cower' || p.state === 'getup') ? 0.84 : 1;
+  const cr = (p.pose === 'cower' || p.state === 'getup') ? 0.84 : p.pose === 'handsup' ? 0.95 : 1;
   ctx.fillStyle = 'rgba(0,0,0,0.26)'; ell(ctx, 2.4, 3.2, 8 * s, 6.6 * s); ctx.fill();
   ctx.rotate(p.a + (p.roll || 0)); ctx.scale(s * cr, s * cr); // roll: tumbling after a bail-out
   const sh = L.sh, m = p.moveAmt || 0, run = p.running;
@@ -110,6 +113,8 @@ function drawPed(p) {
     case 'flail': { const t = p.animT * 19; lh = [4 + Math.sin(t) * 5, -8 - Math.cos(t * 1.3) * 3]; rh = [4 + Math.cos(t * 1.1) * 5, 8 + Math.sin(t * 0.9) * 3]; break; }
     case 'cower': lh = [2.4, -3.4]; rh = [2.4, 3.4]; break;
     case 'phone': rh = [3.8, 4.3]; break;
+    case 'handsup': lh = [2.5, -9.2]; rh = [2.5, 9.2]; break; // arms out wide, palms showing
+    case 'point': rh = [13.5, 2.2]; break;
     case 'throw': rh = [lerp(11, -4, pt), lerp(3, 10, pt)]; lh = [5, -7]; break;
   }
   if (L.acc === 'backpack') {
@@ -180,16 +185,91 @@ function atCorner(p) {
   p.tc = (p.tc + (p.rot > 0 ? 1 : 3)) % 4; if (Math.random() < 0.12) p.rot = -p.rot;
   p.state = 'walk';
 }
+// ---------------- reactions (pass 2, Phase 3a) ----------------
+// A threat no longer flips peds straight to flee: they notice first (stop, turn to look), then flee, cower or stand
+// and watch, then recover (walk off looking back) before rejoining the sidewalk loop. Severity decides who can
+// override whom: a ped watching a fist fight still runs when the shooting starts. Probabilities are for an average
+// ped; p.seed < 0.2 are bolder (watch more), p.seed > 0.85 more fearful (cower more).
+const REACT = {
+  horn:   { sev: 1, delay: [0.08, 0.25], flee: 0.05, cower: 0, watch: 0.25, startle: true },
+  punch:  { sev: 2, delay: [0.2, 0.5], flee: 0.35, cower: 0.05, watch: 0.55 },
+  body:   { sev: 2, delay: [0.3, 0.7], flee: 0.35, cower: 0, watch: 0.55 },
+  hijack: { sev: 2, delay: [0.15, 0.4], flee: 0.5, cower: 0.08, watch: 0.4 },
+  car:    { sev: 3, delay: [0.05, 0.15], flee: 0.75, cower: 0, watch: 0.25 }, // after a dodge
+  aim:    { sev: 3, delay: [0.1, 0.25], flee: 0.8, cower: 0.2, watch: 0 },   // after hands-up
+  shot:   { sev: 4, delay: [0.08, 0.3], flee: 0.66, cower: 0.26, watch: 0.04 },
+  boom:   { sev: 5, delay: [0.04, 0.18], flee: 0.7, cower: 0.3, watch: 0 },
+};
+const PEDR = {
+  noticeDist: 1500,       // extra notice delay: distance / this (s)
+  watchT: [2.2, 4.5],     // standing and watching a scene
+  recoverT: [2, 4],       // walking off and glancing back after fleeing
+  dodgeT: 0.55, dodgeSpd: 2.6, // diving out of a car's way: seconds, multiple of walking speed
+  handsT: [1.4, 2.6],     // hands up while a gun is pointed at them; they bolt when it lowers
+  aimRange: 320, aimCone: 0.24, // gun aimed: distance and half-angle (rad)
+  bodyScan: [0.5, 0.9], bodyRange: 95, // walking peds look for bodies this often (s) and this close
+  carLook: 150, carHalf: 26, // a car on the sidewalk threatens peds within this far ahead and this far either side
+};
+const PED_SEV = { notice: 0, watch: 1, recover: 0, dodge: 3, handsup: 3, flee: 4, cower: 4 };
+function canReact(p) { return !(p.dead || p.state === 'ragdoll' || p.state === 'dragged' || p.state === 'getup' || p.isPlayer || p.gang || p.npc || p.isCop || p.mission); }
 function startFlee(p, fx, fy, t) {
   if (p.dead || p.state === 'ragdoll' || p.state === 'dragged' || p.isPlayer || p.gang || p.npc) return;
   if (p.isCop && wanted > 0) return;
   if (p.state !== 'flee' && p.state !== 'cower') { p.state = Math.random() < 0.22 ? 'cower' : 'flee'; p.timer = p.state === 'cower' ? rand(1.5, 3) : (t || rand(6, 11)); p.fa = rand(-1, 1); }
   else if (p.state === 'flee') p.timer = Math.max(p.timer, 4);
-  p.fx = fx; p.fy = fy;
+  p.fx = fx; p.fy = fy; p.sev = 4;
 }
-function alertPeds(x, y, r, fromCop) {
-  for (const p of peds) { if (p.dead || p.isCop) continue; if (Math.abs(p.x - x) > r || Math.abs(p.y - y) > r) continue; if (hyp(p.x - x, p.y - y) < r) startFlee(p, x, y); }
+// queue a staged reaction for one ped (kind from REACT)
+function reactPed(p, kind, x, y) {
+  if (!canReact(p)) return;
+  const R = REACT[kind], d = hyp(p.x - x, p.y - y), cur = p.state === 'notice' ? (p.rsev || 0) : (PED_SEV[p.state] !== undefined && p.state !== 'recover' ? (p.sev || PED_SEV[p.state]) : -1);
+  if (p.state === 'flee' && R.sev >= 3) { p.timer = Math.max(p.timer, 4); p.fx = x; p.fy = y; return; } // already running: keep running
+  if (R.sev <= cur) return; // never downgrade (a ped running from gunfire does not stop to watch a horn)
+  p.state = 'notice'; p.rk = kind; p.rsev = R.sev; p.fx = x; p.fy = y;
+  p.timer = rand(R.delay[0], R.delay[1]) + d / PEDR.noticeDist; p.vx = p.vy = 0;
+}
+// what a ped does once the notice delay is over
+function resolveReact(p) {
+  const R = REACT[p.rk] || REACT.shot, q = p.seed, d = hyp(p.x - p.fx, p.y - p.fy);
+  let fl = R.flee, cw = R.cower, wa = R.watch;
+  if (q < 0.2) { wa += 0.25; fl -= 0.15; } else if (q > 0.85) { cw += 0.2; wa -= 0.2; }
+  if (R.sev >= 4 && d < 140) { cw += 0.1; wa = 0; } // close to gunfire: nobody stands around
+  const r = Math.random() * Math.max(0.01, fl + cw + wa + (R.startle ? 1 - fl - cw - wa : 0));
+  if (r < fl) { p.state = 'flee'; p.timer = rand(6, 11); p.fa = rand(-1, 1); p.sev = R.sev; }
+  else if (r < fl + cw) { p.state = 'cower'; p.timer = rand(1.5, 3.2); p.sev = R.sev; }
+  else if (r < fl + cw + wa) { p.state = 'watch'; p.timer = rand(PEDR.watchT[0], PEDR.watchT[1]); p.sev = 1; p.point = Math.random() < 0.35; }
+  else { p.state = 'walk'; p.sev = 0; } // startled, carries on
+}
+function alertPeds(x, y, r, fromCop, kind) {
+  kind = kind || 'shot';
+  for (const p of peds) { if (p.dead || p.isCop) continue; if (Math.abs(p.x - x) > r || Math.abs(p.y - y) > r) continue; if (hyp(p.x - x, p.y - y) < r) reactPed(p, kind, x, y); }
+  if (kind === 'body' || kind === 'horn') return; // drivers ignore bodies and horns (Phase 3b gives them their own reactions)
   for (const c of activeCars) if (c.ai && c.driver && !c.driver.isCop && hyp(c.x - x, c.y - y) < r * 0.8) c.ai.panic = rand(6, 10);
+}
+// per frame, once: a gun pointed at someone, and the player's car on the sidewalk
+function pedThreats(dt) {
+  const P = player;
+  if (!P.inCar && !P.dead && P.cur >= 0 && aimHeld()) {
+    for (const p of peds) {
+      if (!canReact(p) || p.state === 'flee' || p.state === 'cower') continue;
+      const dx = p.x - P.x, dy = p.y - P.y; if (Math.abs(dx) > PEDR.aimRange || Math.abs(dy) > PEDR.aimRange) continue;
+      const d = hyp(dx, dy); if (d > PEDR.aimRange || Math.abs(wrapA(Math.atan2(dy, dx) - P.a)) > PEDR.aimCone + 10 / Math.max(10, d)) continue;
+      if (p.state !== 'handsup') { p.state = 'handsup'; p.sev = 3; p.vx = p.vy = 0; p.fx = P.x; p.fy = P.y; }
+      p.timer = rand(PEDR.handsT[0], PEDR.handsT[1]); p.aimed = 0.2; // refreshed while the aim stays on them
+    }
+  }
+  const c = P.inCar;
+  if (c && Math.abs(c.speed) > 80 && kerbZone(c.x, c.y) === 1) {
+    const fx = Math.cos(c.a) * Math.sign(c.speed), fy = Math.sin(c.a) * Math.sign(c.speed), look = PEDR.carLook + Math.abs(c.speed) * 0.25;
+    for (const p of peds) {
+      if (!canReact(p) || p.state === 'dodge') continue;
+      const dx = p.x - c.x, dy = p.y - c.y, ahead = dx * fx + dy * fy, side = -dx * fy + dy * fx;
+      if (ahead < 0 || ahead > look || Math.abs(side) > PEDR.carHalf + 12) continue;
+      const s = side === 0 ? (p.seed > 0.5 ? 1 : -1) : Math.sign(side);
+      p.state = 'dodge'; p.sev = 3; p.timer = PEDR.dodgeT; p.dvx = -fy * s; p.dvy = fx * s; p.fx = c.x; p.fy = c.y;
+      if (Math.random() < 0.5) SND.yelp && SND.yelp(p.x, p.y);
+    }
+  }
 }
 function moveTo(p, tx, ty, spd, dt) {
   const dx = tx - p.x, dy = ty - p.y, d = hyp(dx, dy);
@@ -200,11 +280,21 @@ function animPed(p, dt, faceMove) {
   if (faceMove && sp > 3) { const ta = Math.atan2(p.vy, p.vx); p.a += wrapA(ta - p.a) * Math.min(1, dt * 10); }
   p.moveAmt = clamp(sp / (p.running ? 90 : 36), 0, 1); p.ph += sp * dt * (p.running ? 0.15 : 0.2);
 }
+// the nearest body this ped can see that is still "fresh" (seen by fewer than 6 peds, so a body does not empty the street forever)
+function nearBody(p) {
+  const R = PEDR.bodyRange;
+  for (const q of peds) { if (!q.dead || (q.seen || 0) > 5 || q === p) continue; if (Math.abs(q.x - p.x) < R && Math.abs(q.y - p.y) < R && hyp(q.x - p.x, q.y - p.y) < R) return q; }
+  return null;
+}
 function civAI(p, dt) {
   let tx = null, ty = null, spd = p.spd; p.running = false;
   p.pose = (p.look.acc === 'phone') ? 'phone' : null;
   switch (p.state) {
-    case 'walk': { const c = cornerPt(p.bi, p.bj, p.tc); tx = c.x + p.ox; ty = c.y + p.oy; if (hyp(tx - p.x, ty - p.y) < 4) atCorner(p); break; }
+    case 'walk': { const c = cornerPt(p.bi, p.bj, p.tc); tx = c.x + p.ox; ty = c.y + p.oy; if (hyp(tx - p.x, ty - p.y) < 4) atCorner(p);
+      if (p.look.jog) { p.running = true; spd = p.look.speed; }
+      p.scanT = (p.scanT === undefined ? rand(0, PEDR.bodyScan[1]) : p.scanT) - dt;
+      if (p.scanT <= 0) { p.scanT = rand(PEDR.bodyScan[0], PEDR.bodyScan[1]); const b = nearBody(p); if (b) { b.seen = (b.seen || 0) + 1; reactPed(p, 'body', b.x, b.y); } }
+      break; }
     case 'cross': { tx = p.cx; ty = p.cy; spd *= 1.15; if (hyp(tx - p.x, ty - p.y) < 4) { p.bi = p.nbi; p.bj = p.nbj; p.tc = p.ncorner; atCorner(p); } break; }
     case 'wait': { if (pedCanCross(p.crossVert)) p.state = 'cross'; const ta = Math.atan2(p.cy - p.y, p.cx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 5); break; }
     case 'idle': { p.timer -= dt; p.pose = p.idlePose || p.pose; if (p.timer <= 0) p.state = 'walk'; break; }
@@ -213,9 +303,28 @@ function civAI(p, dt) {
       const dx = p.x - p.fx, dy = p.y - p.fy, d = hyp(dx, dy) || 1; p.fa += rand(-1, 1) * dt * 1.5; p.fa = clamp(p.fa, -1.1, 1.1);
       const ca = Math.cos(p.fa), sa = Math.sin(p.fa), ux = dx / d, uy = dy / d;
       tx = p.x + (ux * ca - uy * sa) * 60; ty = p.y + (ux * sa + uy * ca) * 60;
-      if (p.timer <= 0) p.state = 'return'; break;
+      if (p.timer <= 0) { p.state = 'recover'; p.timer = rand(PEDR.recoverT[0], PEDR.recoverT[1]); } break;
     }
-    case 'cower': { p.timer -= dt; p.pose = 'cower'; if (p.timer <= 0) { p.state = 'flee'; p.timer = rand(5, 9); } break; }
+    case 'cower': { p.timer -= dt; p.pose = 'cower'; if (p.timer <= 0) { p.state = 'flee'; p.timer = rand(4, 7); } break; }
+    case 'notice': { // stop and turn to the source; resolveReact picks what happens next
+      p.timer -= dt; const ta = Math.atan2(p.fy - p.y, p.fx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 9);
+      if (p.timer <= 0) resolveReact(p); break; }
+    case 'watch': { // gawk at the scene, some point; walk off when done
+      p.timer -= dt; const ta = Math.atan2(p.fy - p.y, p.fx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 4);
+      p.pose = p.point ? 'point' : (p.look.acc === 'phone' ? 'phone' : null);
+      if (p.timer <= 0) { p.state = 'recover'; p.timer = rand(PEDR.recoverT[0], PEDR.recoverT[1]) * 0.6; p.sev = 0; } break; }
+    case 'handsup': { // a gun is on them: freeze with hands up, bolt once it moves away
+      p.timer -= dt; p.aimed -= dt; p.pose = 'handsup'; const ta = Math.atan2(p.fy - p.y, p.fx - p.x); p.a += wrapA(ta - p.a) * Math.min(1, dt * 8);
+      if (p.aimed <= 0 || p.timer <= 0) { p.rk = 'aim'; resolveReact(p); if (p.state === 'watch' || p.state === 'walk') { p.state = 'flee'; p.timer = rand(6, 10); p.fa = rand(-1, 1); } } break; }
+    case 'dodge': { // dive sideways out of a car's path
+      p.timer -= dt; p.running = true; p.pose = null; spd = p.look.speed * PEDR.dodgeSpd;
+      tx = p.x + p.dvx * 40; ty = p.y + p.dvy * 40;
+      if (p.timer <= 0) { p.rk = 'car'; resolveReact(p); } break; }
+    case 'recover': { // walk on, glancing back at where the trouble was
+      p.timer -= dt; const dx = p.x - p.fx, dy = p.y - p.fy, d = hyp(dx, dy) || 1;
+      tx = p.x + dx / d * 40; ty = p.y + dy / d * 40; spd = p.spd * 1.15;
+      p.glance = (p.glance || 0) + dt; if (p.glance > 1.6) p.glance = -0.5;
+      if (p.timer <= 0) { p.state = 'return'; p.sev = 0; } break; }
     case 'return': {
       const bi = bIdx(XS, p.x), bj = bIdx(YS, p.y); let best = 0, bd = 1e9;
       for (let c = 0; c < 4; c++) { const q = cornerPt(bi, bj, c), d = hyp(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = c; } }
@@ -225,11 +334,12 @@ function civAI(p, dt) {
   }
   if (tx !== null) moveTo(p, tx, ty, spd, dt); else { p.vx = 0; p.vy = 0; }
   p.x += p.vx * dt; p.y += p.vy * dt;
-  if (p.state === 'flee' || p.running) {
+  if (p.vx || p.vy || p.state === 'flee') { // D9: every moving civilian collides with buildings and props, not only runners
     const pu = pushObj(p, 6, true);
-    if (Math.abs(pu[0]) + Math.abs(pu[1]) > 0.3) p.fa += (p.seed > 0.5 ? 1 : -1) * dt * 4;
+    if (Math.abs(pu[0]) + Math.abs(pu[1]) > 0.3) { if (p.state === 'flee') p.fa += (p.seed > 0.5 ? 1 : -1) * dt * 4; else if (p.state === 'dodge') { p.dvx = -p.dvx; p.dvy = -p.dvy; } }
   }
-  animPed(p, dt, true);
+  animPed(p, dt, p.state !== 'notice' && p.state !== 'watch' && p.state !== 'handsup');
+  if (p.state === 'recover' && p.glance < 0) p.a += wrapA(Math.atan2(p.fy - p.y, p.fx - p.x) - p.a) * Math.min(1, dt * 6); // a look back
 }
 function updatePed(p, dt) {
   p.animT += dt; if (p.flinch > 0) p.flinch -= dt;
@@ -266,6 +376,7 @@ function spawnPed(fx, fy, init) {
   const p1 = cornerPt(bi, bj, c), p2 = cornerPt(bi, bj, c2), t = Math.random();
   const px = lerp(p1.x, p2.x, t), py = lerp(p1.y, p2.y, t);
   if (!init && onScreen(px, py, 60)) return false;
+  if (isWater(px, py) || inBuilding(px, py, 4)) return false; // D9
   const dist = rowDist(bj);
   const cop = dist !== 2 && Math.random() < 0.05;
   const p = makePed(cop ? copLook(false) : randomLook(dist), 0, 0, cop);
