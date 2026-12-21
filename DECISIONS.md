@@ -641,3 +641,93 @@ background; the same runs passed afterwards.
 Pushed and deployed 2026-12-21 after the overnight pause.
 
 **iPad-unverified:** whether baton chases feel fair at 1–2 stars; how the siren modes and stinger pitch sound.
+
+## Pass 2, Phases 5 and 5.5 — Music system and generated tracks (Path B)
+
+**Files:** `js/audio.js` (`MUSIC`, `MUS`, `radioNow`, `musicWant`, `musicSwitch`, the two track decks, `SONGS`
+and the synth instruments, the D11 pools in `sfx()`, `BANK_LATE`), `js/menu.js` (station names, credit),
+`deploy.sh` (copies `assets/`), new `assets/audio/` (9 tracks), new `tests/music.js`.
+
+- **What plays where:** title screen → `menu`; pause and cutscenes → `night`; in a car → the station
+  (`VALOR WAVE` synthwave, `K-PORT 104.5` hip-hop, `HARBOR FM` lounge jazz; two songs each) or nothing when
+  the radio is off; in a car with stars → `heat`; on foot → no music (city ambience). Q / the RADIO button
+  cycle the three stations and off. `radioNow()` returns the key (`off` when silent).
+- **Switching:** every radio change (station, off, pursuit and back) plays a short static burst and
+  crossfades over 0.8 s. A station remembers its track and position when you leave it, so a pursuit or a
+  pause resumes it where it was (D6). The first time a station is heard it starts at a random point in its
+  first 40 s, like live radio. Station tracks play in turn; the three themes loop.
+- **Mood:** the in-car radio is band-limited (90 Hz–7.2 kHz); `heat` opens up with the stars (lowpass
+  2.6 kHz at 1 star, 4.2 kHz at 2, full from 3), and the synthesized `heat` song adds hats, arpeggio and
+  lead as the stars rise.
+- **D6 duck:** music drops 6 dB while a siren other than the player's own is within 300 units.
+- **D11 pools:** SFX pool = `Q.voices` (18 Low, 24 Medium, 32 High); music pool = 10; master = SFX + music,
+  never below 28. A forced sound (guns, explosions, UI) arriving at a full SFX pool stops the oldest
+  non-forced voice, or the oldest voice of all if every one is forced, so the pool never goes over. Music
+  never takes SFX voices: music notes are counted by the time they actually sound (notes are scheduled
+  0.25 s ahead), a playing track deck counts as one, and lower-priority notes (hats, then pads and arps)
+  are held back first. The debug overlay (frame counter set to Debug) shows `sfx n/cap music n/cap ui n`.
+- **Tracks:** `assets/audio/<name>.m4a`, AAC-LC 96 kbps stereo 44.1 kHz, loudness-matched to −16 LUFS,
+  streamed through two `<audio>` elements wired into the music bus (`createMediaElementSource`), not decoded
+  into memory. Both elements are made inside the first tap (and played once, silently) so iOS allows them
+  to play later. **Lazy:** no track is requested at page load; the menu theme is requested after the first
+  tap, a station's track when it is first tuned. Until a track is playing, and for good if it fails to load
+  or the browser cannot play AAC, the key plays its synthesized song instead (`SONGS`), and the track takes
+  over with a crossfade when it starts.
+
+| Track | Length | Loudness | Size |
+|---|---|---|---|
+| wave1, wave2 | 89.3 s, 87.4 s | −15.9, −16.0 LUFS | 1.11, 1.09 MB |
+| kport1, kport2 | 85.6 s, 88.7 s | −15.9, −16.0 | 1.08, 1.10 MB |
+| harbor1, harbor2 | 90.0 s, 88.5 s | −16.0, −16.1 | 1.10, 1.09 MB |
+| heat (loop) | 85.5 s | −15.8 | 1.06 MB |
+| menu (loop) | 85.4 s | −15.7 | 1.06 MB |
+| night (loop) | 84.2 s | −16.0 | 1.03 MB |
+
+Repo delta 9.3 MB (9.7 MB of files). **How they were made:** audio-studio-mcp 2026 on the RTX 3080, driven
+over its HTTP endpoint from Bash. Stable Audio 3 **Medium did not fit**: the desktop already holds about
+2.8 GB of the 10 GB card and the medium model needs about 7.6 GB, so every request ran out of GPU memory,
+even at 30 s. I switched to the **small-music** model (`AUDIO_STUDIO_SA3_MODEL=sm-music`, 3.5 GB download),
+which made each 90 s track in about 13 s. One candidate per track, 8 steps, fixed seeds; the prompts and
+seeds are in the `.json` sidecars in `~/AudioStudio`. Post-processing with its `process_audio`: station
+tracks trimmed of trailing silence with a 2.5 s fade out; themes cut to 85.71 s (a whole number of bars at
+their tempo: 50 bars at 140, 30 at 84, 25 at 70) and made seamless loops with a 200 ms (heat), 300 ms
+(menu) and 1.5 s (night) crossfade; all normalized to −16 LUFS, −1 dBFS ceiling; then ffmpeg AAC.
+Licence: Stability AI Community License, approved by Dominic for the public URLs; the How to play panel
+carries "Powered by Stability AI". The MCP is registered for Dominic in his user config (`audio-studio`,
+small-music model, stdio) and appears in his next Claude Code session.
+
+**Synthesized songs (fallback):** each has a tempo, swing, an instrument set and a form of sections; a section
+is 4 bars of chords plus 16-step patterns.
+
+| Song | Tempo, swing | Instruments | Form |
+|---|---|---|---|
+| wave | 108, straight | saw bass, saw pad, pluck arp, saw lead, synth kit | intro A A B A B |
+| kport | 90, 16% | 808 sub, electric piano, square lead, boom-bap kit, shaker | intro A A B A B |
+| harbor | 96, 22% | walking upright bass, electric piano, vibraphone, sax-like lead, brushes and rim | intro A A B A |
+| heat | 140, straight | 16th saw bass, chord stabs, pluck arp, square lead, breakbeat kit, tom fills | A A B A B B |
+| menu | 84, 10% | sub, electric piano, muted-trumpet lead, trip-hop kit | intro A B A B |
+| night | 70, straight | sub, slow saw pad, sparse piano | A B |
+
+Leads are generated once per section from chord tones with a seeded generator, so each section has its own
+repeating motif. The form loops after the intro. Seven extra drum and static buffers (`BANK_LATE`) are
+rendered after the main bank is ready, so they are not on the path to the first sound.
+
+**Checks (`node tests/music.js`, Chromium, tracks present):** title → `menu` (track started 20 ms after
+its synth stand-in); on foot → `off`; in a car Q cycles `wave`, `kport`, `harbor`, `off`, `wave`; each track
+started 80–120 ms after the switch. 3 stars → `heat` (lowpass 7.2 kHz, the radio band), 1 star → 2.8 kHz;
+cleared → `kport` resumed at 4.66 s (it had been left at 4.65 s). Siren 130 units away → duck 0.5; gone →
+1. Pause → `night`, resume → back to the station. Stress (40 forced gunshots, 4 explosions, 6 UI sounds at
+once, High: SFX cap 32): highest SFX count seen 32, 24 voices taken over, music 7 of 10. Synth fallback
+only (tracks disabled), 6 s each: wave peak 9 voices, 0 notes held back; kport 11 (one over while a deck
+faded out), 1 held; harbor 9, 5 held; heat at 5 stars 11, 45 held (hats first). Transition log excerpt:
+`kport -> heat`, `load heat`, `track heat`, `heat -> kport`, `load kport1 @4.6`, `track kport1`.
+**Regression: 8/8** (flow 6 passes for the first time). **Startup (offline, Low):** menu 117–132 ms
+(budget 139). Bank ready: this session's machine is slower than Phase 0's; measured back to back, Phase 4
+gave 580/581 ms and this build 587/664 ms with a 520–665 ms spread between runs, against a 561 ms budget set
+from the 449 ms baseline. The critical path renders the same buffers as Phase 4. **Frame cost (bench.js,
+ms, 95%/90% trimmed):** downtown 0.881/0.858, uptown 0.747/0.621, suburbs 0.669/0.652, coast 0.514/0.491
+(bench runs without audio; the difference from Phase 4 is machine noise in this session).
+
+**Owner to judge (iPad-unverified):** whether the generated tracks are any good (I cannot hear them; small
+model, one candidate each); that iOS Safari plays the `<audio>` decks after the first tap; the station mix
+level against engine and city sound (`MUSIC.trackGain` 0.75).
