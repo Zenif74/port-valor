@@ -280,7 +280,7 @@ function carPhys(c, dt) {
   if (sk) {
     if (c.skL) { addSkid(c.skL.x, c.skL.y, rl.x, rl.y); addSkid(c.skR.x, c.skR.y, rrp.x, rrp.y); }
     c.skL = rl; c.skR = rrp;
-    if (Math.random() < 0.3 * (H.v2 ? Math.min(1, sl * 1.3) : 1)) addP({ t: 'smoke', x: rl.x, y: rl.y, vx: rand(-10, 10), vy: rand(-10, 10), life: 0.8, max: 0.8, s: 4, g: 18, c: 200 });
+    if (Math.random() < 0.3 * (H.v2 ? Math.min(1, sl * 1.3) : 1)) addP('smoke', rl.x, rl.y, rand(-10, 10), rand(-10, 10), 0.8, 0.8, 4, 18, 200);
   } else { c.skL = null; c.skR = null; }
 }
 function slipAmt(c, H, fwd, lat) {
@@ -333,7 +333,7 @@ function carImpact(c, v, x, y) {
   if (v > 40) bump(c, v);
   if (v > 70) {
     damageCar(c, (v - 70) * 0.09, null);
-    for (let i = 0; i < Math.min(12, v / 25); i++) addP({ t: 'spark', x, y, vx: rand(-200, 200), vy: rand(-200, 200), life: rand(0.15, 0.4), max: 0.4 });
+    for (let i = 0; i < Math.min(12, v / 25); i++) addP('spark', x, y, rand(-200, 200), rand(-200, 200), rand(0.15, 0.4), 0.4);
     if (v > 120) { SND.crash(v, x, y); if (c.player) camKick(Math.min(12, v / 40)); }
     if (c.ai && c.driver && v > 140) c.ai.panic = Math.max(c.ai.panic || 0, 3);
   }

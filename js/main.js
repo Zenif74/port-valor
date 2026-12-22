@@ -45,6 +45,21 @@ function startEnter(c) {
   player.seq = { c, type: c.driver ? 'hijack' : 'enter', phase: 'approach', t: 0, total: 0, punches: 0 };
   if (c.ai) c.ai.mode = 'hold';
 }
+// where the player can stand after leaving a car: driver door first, then passenger door, then behind and in front.
+// A spot is blocked by a building, a solid, water or another car, or when a wall lies between it and the car.
+function exitBlocked(c, lx, ly) {
+  const p = l2w(c, lx, ly), w = worldPush(p.x, p.y, 7);
+  if (hyp(w[0], w[1]) > 0.5 || !los(c.x, c.y, p.x, p.y)) return true;
+  for (const o of cars) if (o !== c && Math.abs(o.x - p.x) < 60 && Math.abs(o.y - p.y) < 60) { const q = w2l(o, p.x, p.y); if (Math.abs(q.x) < o.l / 2 + 5 && Math.abs(q.y) < o.w / 2 + 5) return true; }
+  return false;
+}
+function exitSpot(c) {
+  const d = doorLocal(c), e = c.l / 2 + 12;
+  for (const s of [d, { x: d.x, y: -d.y }, { x: -e, y: 0 }, { x: e, y: 0 }]) if (!exitBlocked(c, s.x, s.y)) return s;
+  // boxed in on all four sides: search outward for the nearest free ground
+  for (let r = 40; r <= 160; r += 15) for (let k = 0; k < 12; k++) { const s = { x: Math.cos(k * TAU / 12) * r, y: Math.sin(k * TAU / 12) * r }; if (!exitBlocked(c, s.x, s.y)) return s; }
+  return d;
+}
 function startExit() {
   const c = player.inCar; if (!c) return;
   if (Math.abs(c.speed) > 40) { startBail(c); return; } // bail out: the car keeps rolling, no brake
@@ -53,13 +68,14 @@ function startExit() {
 // ---------- bailing out of a moving car ----------
 function startBail(c) {
   const sp = hyp(c.vx, c.vy), st = seatLocal(c), seat = l2w(c, st.x, st.y);
-  const sx = Math.sin(c.a), sy = -Math.cos(c.a); // driver-side normal (the car's local -y)
+  const dl = doorLocal(c), side = exitBlocked(c, dl.x, dl.y) && !exitBlocked(c, dl.x, -dl.y) ? -1 : 1; // jump out on the free side
+  const sx = Math.sin(c.a) * side, sy = -Math.cos(c.a) * side; // driver-side normal (the car's local -y), flipped when that side is blocked
   const imp = 150 + Math.min(120, sp * 0.15);
   c.player = false; c.door = 0.6; c.thr = 0; c.brk = 0; c.hb = false; c.coast = true; c.braking = false;
   player.inCar = null; player.hidden = false; player.under = false;
-  player.x = seat.x + sx * (c.w / 2 + 6); player.y = seat.y + sy * (c.w / 2 + 6);
+  player.x = (side > 0 ? seat.x : c.x) + sx * (c.w / 2 + 6); player.y = (side > 0 ? seat.y : c.y) + sy * (c.w / 2 + 6);
   player.vx = c.vx * 0.4 + sx * imp; player.vy = c.vy * 0.4 + sy * imp;
-  player.a = c.a - PI / 2; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
+  player.a = c.a - PI / 2 * side; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
   player.seq = { c, type: 'bail', phase: 'tumble', t: 0, total: 0, speed: sp, dur: clamp(0.6 + sp / 700, 0.6, 1.2) };
   SND.door(c.x, c.y); SND.thud(player.x, player.y); camKick(Math.min(10, 3 + sp / 80));
   carLabel.t = 0; touchReset();
@@ -73,7 +89,7 @@ function runBail(dt) {
     const pu = pushObj(P, 7, false); if (pu[0] || pu[1]) { P.vx *= 0.4; P.vy *= 0.4; }
     P.roll += P.rollV * dt; P.rollV *= Math.max(0, 1 - 1.4 * dt);
     P.pose = 'flail'; P.animT += dt; P.moveAmt = 0; P.running = false;
-    if (Math.random() < 0.35 && hyp(P.vx, P.vy) > 60) addP({ t: 'dust', x: P.x, y: P.y, vx: -P.vx * 0.1, vy: -P.vy * 0.1, life: 0.5, max: 0.5, s: 3 });
+    if (Math.random() < 0.35 && hyp(P.vx, P.vy) > 60) addP('dust', P.x, P.y, -P.vx * 0.1, -P.vy * 0.1, 0.5, 0.5, 3);
     if (S.t >= S.dur) {
       S.phase = 'recover'; S.t = 0; S.roll0 = wrapA(P.roll); SND.thud(P.x, P.y);
       if (S.speed > 120) playerDamage(lerp(5, 15, clamp((S.speed - 120) / 400, 0, 1))); // landing hurts at speed
@@ -138,7 +154,7 @@ function runSeq(dt) {
       player.pose = 'punch'; player.punch = pk;
       for (let i = 0; i < hits.length; i++) if (S.punches === i && S.t >= hits[i]) {
         S.punches++; SND.punch(d.x, d.y); camKick(4); d.snap = 0.12;
-        addP({ t: 'impact', x: d.x, y: d.y, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 9 });
+        addP('impact', d.x, d.y, 0, 0, 0.2, 0.2, 9);
         if (Math.random() < 0.6) bleed(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
         d.hp -= 8;
       }
@@ -179,19 +195,20 @@ function runSeq(dt) {
     }
     case 'stop': { player.hidden = true; if (Math.abs(c.speed) < 30) next('eopen'); break; }
     case 'eopen': {
-      c.door = ease(S.t / 0.28); player.hidden = true;
-      if (S.t >= 0.3) { next('eout'); player.hidden = false; player.under = true; c.player = false; player.inCar = null; SND.door(c.x, c.y); }
+      if (!S.out) S.out = exitSpot(c);
+      S.own = S.out.x === dl.x && S.out.y === dl.y; if (S.own) c.door = ease(S.t / 0.28); player.hidden = true; // the drawn door is the driver's
+      if (S.t >= 0.3) { S.out = exitSpot(c); next('eout'); player.hidden = false; player.under = true; c.player = false; player.inCar = null; SND.door(c.x, c.y); }
       break;
     }
     case 'eout': {
-      const k = ease(S.t / 0.38), p0 = l2w(c, st.x, st.y), p1 = l2w(c, dl.x, dl.y);
-      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a, c.a - PI / 2, k);
+      const k = ease(S.t / 0.38), p0 = l2w(c, st.x, st.y), p1 = l2w(c, S.out.x, S.out.y);
+      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a, c.a + Math.atan2(S.out.y, S.own ? 0 : S.out.x), k);
       player.moveAmt = 0.6; player.ph += dt * 10; if (k > 0.6) player.under = false;
       if (S.t >= 0.38) next('eclose');
       break;
     }
     case 'eclose': {
-      c.door = 1 - ease(S.t / 0.22); player.pose = 'reach'; player.poseT = 1 - S.t / 0.22;
+      if (S.own) c.door = 1 - ease(S.t / 0.22); player.pose = 'reach'; player.poseT = 1 - S.t / 0.22;
       if (S.t >= 0.22) { c.door = 0; SND.slam(c.x, c.y); player.seq = null; player.under = false; c.thr = 0; c.brk = 0.3; }
       break;
     }
@@ -221,9 +238,9 @@ function handleShooting(dt) {
   else { ang = player.a; ox = player.x + Math.cos(ang) * w.len - Math.sin(ang) * 1; oy = player.y + Math.sin(ang) * w.len + Math.cos(ang) * 1; }
   const moving = hyp(player.vx, player.vy) > 60 || player.inCar;
   for (let k = 0; k < w.pellets; k++) fireRay(ox, oy, ang + (Math.random() - 0.5) * 2 * w.spread * (moving ? 1.4 : 1), w.range * (w.pellets > 1 ? rand(0.75, 1) : 1), w.dmg, player);
-  addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, a: ang });
-  addP({ t: 'smoke', x: ox, y: oy, vx: Math.cos(ang) * 30, vy: Math.sin(ang) * 30, life: 0.6, max: 0.6, s: 3, g: 10, c: 170 });
-  if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP({ t: 'shell', x: player.x + Math.cos(ang) * 8, y: player.y + Math.sin(ang) * 8, vx: -Math.sin(ang) * rand(60, 110) + rand(-20, 20), vy: Math.cos(ang) * rand(60, 110) + rand(-20, 20), life: 2.5, max: 2.5, r: rand(0, TAU) });
+  addP('flash', ox, oy, 0, 0, 0.05, 0.05, player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, 0, 0, ang);
+  addP('smoke', ox, oy, Math.cos(ang) * 30, Math.sin(ang) * 30, 0.6, 0.6, 3, 10, 170);
+  if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP('shell', player.x + Math.cos(ang) * 8, player.y + Math.sin(ang) * 8, -Math.sin(ang) * rand(60, 110) + rand(-20, 20), Math.cos(ang) * rand(60, 110) + rand(-20, 20), 2.5, 2.5, 0, 0, 0, 0, rand(0, TAU));
   SND.shot(player.cur, ox, oy); camKick(w.recoil);
   alertPeds(ox, oy, 480);
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');

@@ -12,10 +12,10 @@ const { chromium } = loadPW();
 const BASE = process.env.PV_URL || 'http://localhost:8765/';
 const SHOTS = path.join(__dirname, '..', 'shots', 'pass2');
 
-// open the game; o.init = init script, o.touch = touch emulation, o.wait = ms after load
+// open the game; o.init = init script, o.touch = touch emulation, o.wait = ms after load, o.ctx = extra browser-context options (viewport, userAgent)
 async function open(o = {}) {
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-  const ctx = await b.newContext({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1, hasTouch: !!o.touch });
+  const ctx = await b.newContext(Object.assign({ viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1, hasTouch: !!o.touch }, o.ctx || {}));
   // time to menu: DOMContentLoaded fires after all 11 scripts ran; the next animation frame is the first frame drawn with the menu up
   await ctx.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
@@ -61,4 +61,23 @@ async function districtFrames(p, settle = 900, ms = 1500) {
 }
 async function shot(p, name) { require('fs').mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, name + '.png') }); }
 const median = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
-module.exports = { chromium, open, gfx, free, tp, timeFrames, frameStats, districtFrames, shot, median, SPOTS, BASE };
+// small pass/fail recorder for the behaviour tests: const T = suite('name'); T.ok('claim', condition, info); T.done();
+// a failed claim or a page error makes the script exit with code 1
+const CLEAN = "if (!sessionStorage.__clean) { localStorage.clear(); sessionStorage.__clean = 1; }";
+function suite(name) {
+  let fails = 0, n = 0;
+  const T = {
+    ok(claim, pass, info) { n++; if (!pass) fails++; console.log(`${pass ? 'PASS' : 'FAIL'}  ${claim}${info === undefined ? '' : '  ' + JSON.stringify(info)}`); return !!pass; },
+    // run one group on its own fresh page; an exception or a page error counts as a failure of that group
+    async page(group, o, fn) {
+      const h = await open(Object.assign({ init: CLEAN, wait: 300 }, o));
+      try { await fn(h.p, h); } catch (e) { T.ok(group + ' (threw)', false, String(e).slice(0, 400)); }
+      const errs = h.errs.filter(e => !/ERR_FAILED|ERR_INTERNET|Failed to load resource/.test(e));
+      if (errs.length) T.ok(group + ' (page errors)', false, errs.slice(0, 3));
+      await h.b.close();
+    },
+    done() { console.log(`${name}: ${n - fails}/${n} passed`); process.exit(fails ? 1 : 0); },
+  };
+  return T;
+}
+module.exports = { CLEAN, suite, chromium, open, gfx, free, tp, timeFrames, frameStats, districtFrames, shot, median, SPOTS, BASE };

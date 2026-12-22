@@ -166,7 +166,7 @@ function gangAI(p, dt) {
     if (p.cool <= 0 && Math.abs(wrapA(Math.atan2(dy, dx) - p.a)) < 0.3) {
       const ox = p.x + Math.cos(p.a) * 14, oy = p.y + Math.sin(p.a) * 14;
       fireRay(ox, oy, Math.atan2(f.y - oy, f.x - ox) + rand(-0.13, 0.13), 700, p.wpn === 1 ? 6 : 8, p);
-      addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: 9, a: p.a }); SND.gangShot(p.wpn, ox, oy);
+      addP('flash', ox, oy, 0, 0, 0.05, 0.05, 9, 0, 0, p.a); SND.gangShot(p.wpn, ox, oy);
       alertPeds(ox, oy, 380);
       if (p.wpn === 1) { p.burst = (p.burst || 0) + 1; p.cool = p.burst >= 4 ? rand(0.9, 1.5) : 0.1; if (p.burst >= 4) p.burst = 0; }
       else p.cool = rand(0.6, 1.15);
