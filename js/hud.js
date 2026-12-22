@@ -1,6 +1,6 @@
 'use strict';
 // ================= HUD: minimap, weapon panel + wheel, money, wanted stars =================
-const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", sans-serif';
+const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", system-ui, Arial, sans-serif';
 const wheel = { open: false, byTab: false, hover: null };
 let hudWeapRect = { x: 0, y: 0, w: 0, h: 0 };
 let notices = [], areaLabel = { text: '', sub: '', t: 0 }, carLabel = { text: '', t: 0 };

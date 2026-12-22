@@ -71,10 +71,9 @@ function buildBuses() {
   eLP.type = 'lowpass'; eLP.frequency.value = AUDIO.echo.lp; fb.gain.value = AUDIO.echo.fb; eOut.gain.value = AUDIO.echo.out;
   echo.connect(eLP); eLP.connect(fb); fb.connect(echo); eLP.connect(eOut); eOut.connect(music);
   // reverb: generated impulse, longer on stronger devices
-  const verb = AC.createConvolver(); verb.buffer = impulse(Q.verb, AUDIO.verbDecay);
   const verbIn = AC.createGain(), vOut = AC.createGain(); vOut.gain.value = AUDIO.verbOut;
-  verbIn.connect(verb); verb.connect(vOut); vOut.connect(master);
-  AUD.bus = { master, comp, sfx, amb, ui, music, mHP, mLP, echo, verbIn, vOut };
+  vOut.connect(master);
+  AUD.bus = { master, comp, sfx, amb, ui, music, mHP, mLP, echo, verbIn, vOut, verb: null }; linkVerb();
   applyVolumes();
 }
 function impulse(sec, decay) {
@@ -97,10 +96,18 @@ function applyVolumes() {
 function setMuted(m) { muted = m; applyVolumes(); }
 // Silent first: nothing in the game calls initAudio() unless the player has turned sound on, so a muted player never
 // gets an AudioContext and never downloads the music. Every caller below runs inside a tap or key press.
-function wantAudio() { if (SET.sound) initAudio(); }
-function soundOn(on) { SET.sound = !!on; SET.soundAsked = true; saveSettings(); if (on) initAudio(); setMuted(!on); if (typeof soundOffer === 'function') soundOffer(); }
+function wantAudio() { if (SET.sound && !AC) { initAudio(); swAudio(); } else if (SET.sound) initAudio(); }
+function swAudio() { try { const s = navigator.serviceWorker; if (s) s.ready.then(r => r.active && r.active.postMessage('audio')).catch(() => {}); } catch (e) { /* no service worker */ } } // store the music for offline play
+function soundOn(on) { SET.sound = !!on; SET.soundAsked = true; saveSettings(); if (on) { initAudio(); swAudio(); } setMuted(!on); if (typeof soundOffer === 'function') soundOffer(); }
 function audioPause(p) { AUD.paused = p; applyVolumes(); }
 function audioHush(h) { AUD.hush = h; applyVolumes(); } // the teacher screen: everything silent at once, menu music included
+
+// the reverb exists only while the quality preset asks for one (School mode has none)
+function linkVerb() {
+  const B = AC && AUD.bus; if (!B) return;
+  if (Q.verb && !B.verb) { B.verb = AC.createConvolver(); B.verb.buffer = impulse(Q.verb, AUDIO.verbDecay); B.verbIn.connect(B.verb); B.verb.connect(B.vOut); }
+  else if (!Q.verb && B.verb) { B.verbIn.disconnect(); B.verb.disconnect(); B.verb = null; }
+}
 
 // ---------- offline synthesis helpers ----------
 function offline(sec, build, v) {
@@ -294,7 +301,7 @@ function sfx(name, x, y, o) {
   if (AUD.pan && Math.abs(pan) > 0.03) { const p = AC.createStereoPanner(); p.pan.value = pan; n.connect(p); n = p; nodes.push(p); }
   n.connect(o.bus || AUD.bus.sfx);
   const vs = (o.verb === undefined ? A.sfxVerb : o.verb) * (A.sfxVerbNear + Math.min(A.sfxVerbMax, d / A.sfxVerbFar)) * AUD.verbMul;
-  if (vs > 0.01) { const sg = AC.createGain(); sg.gain.value = vs; n.connect(sg); sg.connect(AUD.bus.verbIn); nodes.push(sg); }
+  if (vs > 0.01 && AUD.bus.verb) { const sg = AC.createGain(); sg.gain.value = vs; n.connect(sg); sg.connect(AUD.bus.verbIn); nodes.push(sg); }
   AUD.voices++; const lv = { s, f: !!o.force }; AUD.live.push(lv); if (o.bus === AUD.bus.ui) AUD.uiVoices = (AUD.uiVoices || 0) + 1;
   s.onended = () => { if (!lv.gone) AUD.voices--; const ix = AUD.live.indexOf(lv); if (ix >= 0) AUD.live.splice(ix, 1); if (o.bus === AUD.bus.ui) AUD.uiVoices--; for (const k of nodes) { try { k.disconnect(); } catch (e) { /* already gone */ } } };
   s.start(t);

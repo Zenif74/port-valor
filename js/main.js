@@ -796,6 +796,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 let last = performance.now(), renderedPaused = false, playT = 0;
 const againBtn = document.getElementById('again'); let againOn = false;
 function frame(now) {
+  if (SET.cap30 && now - last < 30) { requestAnimationFrame(frame); return; } // 30 fps cap: skip every other display frame
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
   if (DESK.on) { requestAnimationFrame(frame); return; } // the teacher screen: nothing moves, draws or sounds
   if (keysPressed.KeyR && retryReady()) { delete keysPressed.KeyR; retryNow(); }

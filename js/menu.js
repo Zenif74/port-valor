@@ -81,8 +81,10 @@ function range(key, min, max, step) { return `<input type="range" id="s-${key}" 
 function settingsPanel() {
   const gNote = SET.gfx === 'auto' ? `Auto is using ${Q.name} quality${RS < 1 ? ` at ${Math.round(RS * 100)}% resolution` : ''}. It steps down by itself if the game slows.` : `${Q.name} quality is fixed. Pick Auto to let the game adjust itself.`;
   return `<h2>Settings</h2><p class="sub">Saved on this device.</p>
-  <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
+  <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['school', 'School'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
   <p class="note" id="gNote">${gNote}</p>
+  <div class="row"><span>30 fps cap</span>${seg('cap30', [[false, 'Off'], [true, 'On']])}</div>
+  <p class="note">${Q.name === 'School mode' ? 'School mode is on. ' : ''}Capping at 30 frames a second keeps a laptop cooler, quieter and longer on battery.</p>
   <div class="row"><span>Sound</span>${seg('sound', [[false, 'Off'], [true, 'On']])}</div>
   <div class="row"><span>Touch scheme</span>${seg('scheme', [['auto', 'Auto'], ['one', 'One-hand'], ['two', 'Two sticks']])}</div>
   <p class="note">Auto uses One-hand on phones. One-hand: drag to walk, tap to shoot, swipe up to get in or out. In a car hold left, middle or right to drive, and pull down to brake.</p>
@@ -265,3 +267,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) deskO
 })();
 
 showUI(savedMode() ? 'resume' : 'title');
+
+// offline support: only on the real site (or with ?sw=1 for tests), so local development never sees cached files
+try { if ('serviceWorker' in navigator && (location.protocol === 'https:' || /[?&]sw=1\b/.test(location.search))) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* not available: the game needs no worker */ }

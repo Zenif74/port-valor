@@ -37,12 +37,16 @@ const REACH = 430; // px from the bottom corner of the thumb's side: a comfortab
       // swipe up enters, zones steer, swipe down brakes, swipe up leaves
       await p.evaluate(() => { peds.length = 0; clearWanted(); const c = makeCar('sedan', player.x, player.y + 34, 0, { parked: true }); window.__c = c; player.x = XS[4]; player.y = YS[5] + 160; c.x = player.x; c.y = player.y + 34; activeCars.push(c); cam.x = player.x; cam.y = player.y; for (const q of cars) if (q !== c && hyp(q.x - c.x, q.y - c.y) < 700) q.x = -9000; }); await wait(p, 200);
       await flick(mx, my, -90); await wait(p, 1900);
-      T.ok(`${tag}: swiping up gets in a car`, await p.evaluate(() => player.inCar === window.__c));
+      const in1 = await p.evaluate(() => ({ in: player.inCar === window.__c, seq: player.seq && player.seq.phase, d: Math.round(hyp(player.x - __c.x, player.y - __c.y)), dead: player.dead, store: !!nearStore() })); T.ok(`${tag}: swiping up gets in a car`, in1.in, in1);
       const hold = async (fx, dy = 0) => { await p.evaluate(() => { const c = window.__c; c.x = XS[4]; c.y = YS[5] + 160; c.a = Math.PI / 2; c.vx = c.vy = c.speed = c.av = 0; }); const x = g.pad.x + g.pad.w * fx; await touch('touchStart', [[x, my - 20]]); await wait(p, 60); if (dy) await touch('touchMove', [[x, my - 20 + dy]]); await wait(p, 300); const r = await p.evaluate(() => ({ thr: __c.thr, st: __c.steer, sp: __c.speed })); await touch('touchEnd', []); await wait(p, 100); return r; };
       const L = await hold(0.08), M = await hold(0.5), R = await hold(0.92), B = await hold(0.5, 70);
       T.ok(`${tag}: left and right zones steer, holding drives, pulling down brakes`, L.st < -0.15 && R.st > 0.15 && Math.abs(M.st) < 0.1 && M.thr > 0.5 && B.thr < 0, { L, M, R, B });
       await p.evaluate(() => { __c.vx = __c.vy = __c.speed = 0; }); await wait(p, 150); await flick(mx, my, -90); await wait(p, 1500);
       T.ok(`${tag}: swiping up gets out`, await p.evaluate(() => !player.inCar && !player.dead));
+      // a slow device: the page is stuck for half a second in the middle of a swipe; it must still count as a swipe
+      await p.evaluate(() => { keysPressed.KeyF = false; window.__sw = 0; const o = window.oneEnd; window.oneEnd = t => { o(t); if (keysPressed.KeyF) window.__sw++; }; window.oneEnd.old = o; });
+      await touch('touchStart', [[mx, my]]); const stall = p.evaluate(() => { const t = performance.now(); while (performance.now() - t < 600); }); await wait(p, 30); touch('touchMove', [[mx, my - 90]]); await wait(p, 30); await touch('touchEnd', []); await stall; await wait(p, 100);
+      T.ok(`${tag}: a swipe during a slow frame still counts`, await p.evaluate(() => { window.oneEnd = window.oneEnd.old; return window.__sw === 1; })); await wait(p, 1600);
       // two-stick scheme is still there
       await p.evaluate(() => { SET.scheme = 'two'; }); await touch('touchStart', [[w * 0.55, h * 0.9]]); await touch('touchMove', [[w * 0.55 + 30, h * 0.9]]); await wait(p, 80);
       T.ok(`${tag}: the two-stick scheme still works`, await p.evaluate(() => TC.aim.on)); await touch('touchEnd', []);

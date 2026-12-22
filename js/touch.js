@@ -17,15 +17,15 @@ function mmR() { return VW < 560 ? 52 : Math.min(VW, VH) < 700 ? 74 : 98; }
 const ONE = { w: 380, h: 320, tapMs: 240, tapMove: 14, flick: 48, pull: 42, fireMs: 200 };
 function oneHand() { return SET.scheme === 'one' || (SET.scheme !== 'two' && Math.min(VW, VH) < 600); }
 function onePad() { const w = Math.min(VW, ONE.w), h = Math.min(VH * 0.62, ONE.h), side = VW <= ONE.w * 1.2 ? 1 : TC.side; return { x: side < 0 ? 0 : VW - w, y: VH - h, w, h, side }; }
-function oneStart(id, x, y) {
+function oneStart(id, x, y, t) { // t = the event's own time, so a slow frame does not turn a quick tap or swipe into a hold
   const p = onePad(); if (VW > ONE.w * 1.2 && (x < p.x || x > p.x + p.w)) TC.side = x < VW / 2 ? -1 : 1;
-  TC.one = { on: true, id, x0: x, y0: y, x, y, t0: performance.now(), far: 0 }; if (!player.inCar) startStick(TC.move, id, x, y);
+  TC.one = { on: true, id, x0: x, y0: y, x, y, t0: t, far: 0 }; if (!player.inCar) startStick(TC.move, id, x, y);
 }
-function oneEnd() {
-  const O = TC.one, dx = O.x - O.x0, dy = O.y - O.y0; O.on = false; endStick(TC.move);
-  if (performance.now() - O.t0 > ONE.tapMs * 1.6) return;
+function oneEnd(t) {
+  const O = TC.one, held = t - O.t0, dx = O.x - O.x0, dy = O.y - O.y0; O.on = false; endStick(TC.move);
+  if (held > ONE.tapMs * 1.6) return;
   if (dy < -ONE.flick && Math.abs(dx) < -dy) { keysPressed.KeyF = true; return; }
-  if (O.far < ONE.tapMove && performance.now() - O.t0 <= ONE.tapMs) TC.tapUntil = performance.now() + ONE.fireMs;
+  if (O.far < ONE.tapMove && held <= ONE.tapMs) TC.tapUntil = performance.now() + ONE.fireMs;
 }
 // steering from the thumb's place on the pad: a dead middle for straight on, full lock near the edges
 function oneSteer() {
@@ -89,7 +89,7 @@ function touchStart(e) {
     const r = hudWeapRect; if (!player.dead && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) { openWheel(false); continue; }
     const b = TC.list.find(q => hyp(x - q.x, y - q.y) < q.r + 12);
     if (b) { TC.held[t.identifier] = b; if (b.key) keysPressed[b.key] = true; if (b.hold) keys[b.hold] = true; if (b.act) b.act(); b.down = true; continue; }
-    if (oneHand()) { if (!TC.one.on && !player.dead && y > VH * 0.3) oneStart(t.identifier, x, y); continue; }
+    if (oneHand()) { if (!TC.one.on && !player.dead && y > VH * 0.3) oneStart(t.identifier, x, y, e.timeStamp); continue; }
     if (x < VW * 0.5) { if (!TC.move.on && y > mmR() * 2 + 40) startStick(TC.move, t.identifier, x, y); }
     else if (!TC.aim.on && y > VH * 0.25) startStick(TC.aim, t.identifier, x, y);
   }
@@ -107,7 +107,7 @@ function touchMoveEv(e) {
 function touchEnd(e) {
   e.preventDefault();
   for (const t of e.changedTouches) {
-    if (TC.one.on && TC.one.id === t.identifier) { if (e.type === 'touchcancel') { TC.one.on = false; endStick(TC.move); } else oneEnd(); }
+    if (TC.one.on && TC.one.id === t.identifier) { if (e.type === 'touchcancel') { TC.one.on = false; endStick(TC.move); } else oneEnd(e.timeStamp); }
     if (TC.move.id === t.identifier) endStick(TC.move);
     if (TC.aim.id === t.identifier) endStick(TC.aim);
     const b = TC.held[t.identifier]; if (b) { if (b.hold) keys[b.hold] = false; delete TC.held[t.identifier]; }
