@@ -4,6 +4,31 @@ Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.
 
 > **This audit describes the baseline commit `c1c41fc`.** Sections 1–7 below are left as written, as the record of what the implementation started from. The game has since gone through phases 0–7 of the master implementation prompt (commits `ea12b3b` … `e73cdab` and a follow-up). The section right below summarises what changed; `DECISIONS.md` has every decision, measurement and deviation.
 
+## Classroom retention pass (2026-12-22)
+
+For students playing in class on iPads, phones and Chromebooks. Still 11 JS files, no build step and no new dependencies;
+`sw.js` is new at the root. Defaults, reward table, caps and measurements are in `DECISIONS.md` under "Classroom
+retention decisions". On branch `claude/project-thread-wmom8s`; **not deployed**.
+
+| Area | What changed | Tests |
+|---|---|---|
+| Reliability | Pooled particles and tracers. Leaving a car never ends in a wall, in water or in another car. Context loss, fists and the full map already existed and are now tested. | `reliability.js` |
+| Session | One-tap Continue at the saved place, 150 s checkpoints, instant Retry (missions restart at the lost step), versioned autosave with an in-memory fallback, teacher screen, Discreet. | `session.js` |
+| Sound | Silent until the player turns it on; no AudioContext and no music download before that. Siren glow at the screen edge. | `silent.js` |
+| Touch | One-hand scheme, default on phones; two sticks kept. Smaller HUD on narrow screens. | `onehand.js` |
+| No gore | Dust and stars; blood and pools removed from the code; neutral KNOCKED OUT screen. | `nogore.js` |
+| Progress | Rank, district control, car collection and unlocks, checkpoint bonuses, mystery call, daily run, dynamic difficulty, "Next" line, loss limits. | `progress.js` |
+| Low end | School mode, 30 fps cap, optional font, offline play after the first visit. | `school.js`, `offline.js` |
+
+`startup.js` measures startup. Two existing tests changed one key each: P pauses now, because Esc opens the teacher screen.
+
+**Still open**
+- Nothing was tried on a real iPad, phone or Chromebook: touch feel, Safari's service worker and range requests, and real frame rate and battery are unverified.
+- Offline support starts working only after a deploy. Run `node tests/offline.js --stamp` first; `sw.js` must be uploaded with the page.
+- In full screen the browser keeps the first Esc for itself; the game treats leaving full screen as the teacher screen. iPad Safari has no Esc key without a keyboard, so there it is the page button.
+- The daily run starts the same for everyone, but traffic and people then react live, so two runs are not identical.
+- Some story lines still talk about killing. The pass covered pictures, not dialogue.
+
 ## Status after pass 2: feel, city life and audio (2026-12-22)
 
 Still 11 JS files (5,480 lines), no build step and no new dependencies. Pass 2 adds `assets/audio/` (9 generated

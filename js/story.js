@@ -128,7 +128,7 @@ function hangoutTick(dt) {
     if (!H.spots) H.spots = hangoutSpots(H);
     if (H.cool > 0) H.cool -= dt;
     const had = H.members.length; H.members = H.members.filter(p => peds.indexOf(p) >= 0);
-    if (had && H.members.length && H.members.every(p => p.dead)) { H.cool = GANGC.respawn; H.members = []; continue; }
+    if (had && H.members.length && H.members.every(p => p.dead)) { H.cool = GANGC.respawn; H.members = []; jobDone('Crew cleared out'); continue; }
     if (H.members.length || H.cool > 0) continue;
     const d = hyp(f.x - H.x, f.y - H.y);
     if (d > GANGC.spawnR || d < GANGC.minR || onScreen(H.x, H.y, 120)) continue;
@@ -166,7 +166,7 @@ function gangAI(p, dt) {
     if (p.cool <= 0 && Math.abs(wrapA(Math.atan2(dy, dx) - p.a)) < 0.3) {
       const ox = p.x + Math.cos(p.a) * 14, oy = p.y + Math.sin(p.a) * 14;
       fireRay(ox, oy, Math.atan2(f.y - oy, f.x - ox) + rand(-0.13, 0.13), 700, p.wpn === 1 ? 6 : 8, p);
-      addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: 9, a: p.a }); SND.gangShot(p.wpn, ox, oy);
+      addP('flash', ox, oy, 0, 0, 0.05, 0.05, 9, 0, 0, p.a); SND.gangShot(p.wpn, ox, oy);
       alertPeds(ox, oy, 380);
       if (p.wpn === 1) { p.burst = (p.burst || 0) + 1; p.cool = p.burst >= 4 ? rand(0.9, 1.5) : 0.1; if (p.burst >= 4) p.burst = 0; }
       else p.cool = rand(0.6, 1.15);
@@ -192,18 +192,22 @@ function npcAI(p, dt) {
 // ---------- the story director ----------
 const STORY = {
   on: false, save: null, offer: -1, M: null, cut: null, subs: [], banner: null, title: null, contact: null, hintT: 0, failInfo: null, tipShown: {},
-  load() { this.save = Object.assign({ done: [], money: 250, ammo: null, owned: [false, false, false, false] }, STORE.get('pv.story', {})); return this.save; },
+  load() { this.save = Object.assign({ done: [], money: 250, ammo: null, owned: [false, false, false, false], cur: null, v: SAVE_V }, STORE.save('pv.story')); return this.save; },
   store() { STORE.set('pv.story', this.save); if (window.claude && window.claude.hot && window.claude.hot.snapshot) { /* registered in menu.js */ } },
   next() { const d = this.save.done; for (let i = 0; i < MISSIONS.length; i++) if (!d[i]) return i; return -1; },
-  begin(idx) {
+  begin(idx, resume) {
     this.on = true; this.load(); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
     money = this.save.money; moneyShown = money; player.owned = this.save.owned.slice();
     if (this.save.ammo) this.save.ammo.forEach((a, i) => { player.ammo[i].mag = a[0]; player.ammo[i].res = a[1]; });
     else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
     player.cur = -1; // fists are the default weapon
+    const cp = resume && this.save.cur;
+    if (cp && MISSIONS[cp.idx] && MISSIONS[cp.idx].steps[cp.step]) { this.retry(cp.idx, cp); return; } // left in the middle of a mission: back to the step they were on
+    this.save.cur = null;
     const i = idx === undefined ? this.next() : idx;
     if (i >= 0) { const m = MISSIONS[i]; this.setOffer(i, true); this.place(m.at.x - 80, m.at.y); notify(`Chapter ${i + 1}: ${m.title}`); notify('Walk into the yellow marker to begin'); }
     else { this.offer = -1; this.place(LOC.home.x, LOC.home.y); notify('Story complete. The city is yours.'); }
+    if (resume) placeAt(this.save.pos);
   },
   place(x, y) { player.x = x; player.y = y; cam.x = x; cam.y = y; player.a = 0; },
   end() { this.cleanup(); this.removeContact(); this.on = false; this.M = null; this.cut = null; this.offer = -1; this.subs = []; this.banner = null; this.title = null; },
@@ -217,7 +221,7 @@ const STORY = {
     if (this.subs.length) { const s = this.subs[0]; s.t -= dt; if (s.t <= 0) this.subs.shift(); }
     if (this.hintT > 0) this.hintT -= dt;
     if (!this.on) return;
-    if (this.failInfo && !player.dead) { this.failInfo.t -= dt; if (this.failInfo.t <= 0) { const f = this.failInfo; this.failInfo = null; showRetry(f.idx, f.reason); } }
+    if (this.failInfo && !player.dead) { this.failInfo.t -= dt; if (this.failInfo.t <= 0) { const f = this.failInfo; this.failInfo = null; showRetry(f.idx, f.reason, f.cp); } }
     if (this.cut) { this.cutUpdate(dt); return; }
     if (this.M) { this.run(dt); return; }
     if (this.offer >= 0) this.offerUpdate(dt);
@@ -233,17 +237,30 @@ const STORY = {
     if (wanted > 0) { if (this.hintT <= 0) { notify('Lose the cops before starting a mission'); this.hintT = 4; } return; }
     this.startMission(this.offer, true);
   },
-  startMission(idx, withIntro) {
+  startMission(idx, withIntro, from, drop) {
     const def = MISSIONS[idx];
-    this.M = { idx, def, i: -1, s: null, t: 0, cars: {}, npcs: {}, peds: [], pk: [], keep: null, alarmT: 0, drop: null };
+    this.M = { idx, def, i: from ? this.rewind(def, from) - 1 : -1, cp: null, s: null, t: 0, cars: {}, npcs: {}, peds: [], pk: [], keep: null, alarmT: 0, drop: drop || null };
     if (player.inCar) { player.inCar.vx *= 0.1; player.inCar.vy *= 0.1; }
     TC_reset(); notices.length = 0;
-    const go = () => { this.title = { text: def.title, sub: `Chapter ${idx + 1} · ${def.area}`, t: 3.6 }; this.nextStep(); };
+    const go = () => { this.title = { text: def.title, sub: `Chapter ${idx + 1} · ${def.area}`, t: 3.6 }; if (from) this.restage(this.M, this.M.i + 1); this.nextStep(); };
     if (withIntro) {
       const c = this.contact; if (c) c.talk = true;
       const fx = c ? (c.x + player.x) / 2 : player.x, fy = c ? (c.y + player.y) / 2 : player.y;
       this.playCut(def.intro, { x: fx, y: fy }, () => { if (c) c.talk = false; go(); });
     } else go();
+  },
+  // ----- step checkpoints: a mission resumes or retries at the step it was on, not from its start -----
+  // the instant steps right before a step (alarm, stars, a line of dialogue) belong to it, so a resume starts from them
+  rewind(def, k) { while (k > 0 && STEP[def.steps[k - 1].t].instant && !['give', 'npc', 'spawnCar'].includes(def.steps[k - 1].t)) k--; return k; },
+  // put back the mission cars and people that earlier steps created and the remaining steps still use
+  restage(M, k) {
+    const later = key => M.def.steps.slice(k).some(s => s.car === key || s.driver === key);
+    for (let i = 0; i < k; i++) { const s = M.def.steps[i]; if ((s.t === 'spawnCar' || s.t === 'npc') && later(s.key)) STEP[s.t].init(M, s); }
+  },
+  checkpointStep(M) {
+    const p = posSnap(); M.cp = { idx: M.idx, step: M.i, x: p.x, y: p.y, a: p.a, car: p.car, stars: wanted, drop: M.drop };
+    const own = player.inCar && Object.keys(M.cars).find(q => M.cars[q] === player.inCar); if (own && M.cp.car) M.cp.car.key = own;
+    this.save.cur = M.cp; if (['gang', 'chase', 'lose'].includes(M.s.t)) flushSave(); else saveSoon(); // saved at once before anything that can be lost
   },
   nextStep() {
     const M = this.M;
@@ -252,7 +269,7 @@ const STORY = {
       M.s = Object.assign({}, M.def.steps[M.i]); const S = STEP[M.s.t];
       if (S.init) S.init(M, M.s);
       if (this.M !== M || this.cut) return;
-      if (!S.instant) return;
+      if (!S.instant) { this.checkpointStep(M); return; }
     }
   },
   run(dt) {
@@ -268,26 +285,35 @@ const STORY = {
   pass() {
     const M = this.M, def = M.def, first = !this.save.done[M.idx];
     const reward = first ? def.reward : Math.round(def.reward * 0.25);
-    money += reward; this.save.done[M.idx] = true; this.cleanup(); this.M = null;
+    money += reward; this.save.done[M.idx] = true; this.save.cur = null; this.cleanup(); this.M = null;
     this.banner = { text: 'MISSION PASSED', sub: `+$${reward.toLocaleString('en-US')}`, col: '#f2c14e', t: 4.2, cb: () => {
       if (def.ending) { this.playCut(def.ending, { x: player.x, y: player.y }, () => { this.banner = { text: 'PORT VALOR', sub: 'Story complete', col: '#f2a83a', t: 4.5 }; }); }
       const n = this.next(); if (n >= 0) { this.setOffer(n); notify(`New chapter: ${MISSIONS[n].title} · find ${CAST[MISSIONS[n].who].name[0] + CAST[MISSIONS[n].who].name.slice(1).toLowerCase()} on the map`); } else this.offer = -1;
     } };
-    SND.passed(); this.say(def.outro); this.persist();
+    SND.passed(); this.say(def.outro); this.persist(); jobDone(null, first ? 300 : 80); checkpoint();
   },
   fail(reason) {
     const M = this.M; if (!M) return; this.cleanup(); this.M = null; this.cut = null;
-    this.banner = { text: 'MISSION FAILED', sub: reason, col: '#e04848', t: 3.2 }; SND.failed();
-    this.failInfo = { idx: M.idx, reason, t: player.dead ? 0.6 : 3.4 }; this.setOffer(this.save.done[M.idx] ? this.next() : M.idx); // a failed replay gives the marker back to the next chapter
+    this.banner = { text: 'MISSION FAILED', sub: reason, col: '#ffffff', t: 3.2 }; SND.failed();
+    this.failInfo = { idx: M.idx, reason, cp: M.cp, t: player.dead ? 0.6 : 3.4 }; this.save.cur = null; saveSoon(); this.setOffer(this.save.done[M.idx] ? this.next() : M.idx); // a failed replay gives the marker back to the next chapter
   },
-  retry(idx) {
-    const m = MISSIONS[idx]; clearWanted(); if (heli) heli.leave = true;
+  retry(idx, cp) { // cp = a step checkpoint; without one the mission starts over at the contact
+    const m = MISSIONS[idx]; clearWanted(); if (heli) heli.leave = true; if (this.M) { this.cleanup(); this.M = null; } this.cut = null; this.failInfo = null;
     if (player.inCar) { player.inCar.player = false; player.inCar = null; }
-    Object.assign(player, { hp: 100, armor: Math.max(player.armor, 25), hidden: false, under: false, seq: null, vx: 0, vy: 0, dead: false, state: 'player', roll: 0 });
+    Object.assign(player, { hp: 100, armor: Math.max(player.armor, 25), hidden: false, under: false, seq: null, vx: 0, vy: 0, dead: false, state: 'player', roll: 0, pose: null });
     for (const a of player.ammo) if (a.res + a.mag > 0) a.mag = Math.max(a.mag, 1);
-    this.place(m.at.x - 90, m.at.y); this.setOffer(idx, true); this.startMission(idx, false);
+    const at = cp && openGround(cp.x, cp.y); this.setOffer(idx, true);
+    if (!at) { this.place(m.at.x - 90, m.at.y); this.startMission(idx, false); return; }
+    for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
+    this.place(at.x, at.y); this.startMission(idx, false, cp.step, cp.drop); const M = this.M; if (!M) return;
+    // the car they had: the mission's own when it is the one, otherwise a like one
+    const k = cp.car && cp.car.key || (M.def.steps[M.i] || {}).car, own = k && k !== 'any' && M.s.t === 'goto' || cp.car && cp.car.key ? M.cars[k] : null;
+    if (own && own !== (M.s.c || 0)) { own.x = at.x; own.y = at.y; own.a = +cp.a || 0; seatIn(own); }
+    else if (cp.car && CT[cp.car.type]) seatIn(makeCar(cp.car.type, at.x, at.y, +cp.a || 0, { col: String(cp.car.col) }), cp.car.hp);
+    if (M.s.t === 'lose' && cp.stars > wanted) STEP.wanted.init(M, { n: clamp(cp.stars | 0, 0, 5) }); // the chase they still have to lose
+    this.checkpointStep(M);
   },
-  onDeath() { if (this.M) this.fail('You died.'); },
+  onDeath() { if (this.M) this.fail('You were knocked out.'); },
   // Q2: replay a completed chapter from the full map. Same path as retry: stand at the contact, intro, then the steps.
   // pass() already pays 25% when save.done[idx] is set.
   replay(idx) {
@@ -487,7 +513,7 @@ function wrapText(text, maxW) {
 }
 function drawStoryHUD() {
   if (STORY.cut) { drawCut(); return; }
-  const base = touchOn() ? VH - stickR() * 2 - 70 : VH - 96;
+  const base = !touchOn() ? VH - 96 : oneHand() ? Math.max(200, VH - onePad().h - 34) : VH - stickR() * 2 - 70;
   // subtitles
   if (STORY.subs.length) {
     const s = STORY.subs[0], who = CAST[s.who];

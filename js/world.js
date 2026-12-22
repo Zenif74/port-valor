@@ -913,7 +913,7 @@ function drawRoof(b) {
   if (b.sign) { // a sign plate on the roof edge facing the street
     const fs = Math.max(9, Math.min(18, w / (b.sign.length * 0.62)));
     ctx.fillStyle = 'rgba(20,20,24,.85)'; ctx.fillRect(x + 4, y + 4, w - 8, fs + 8);
-    ctx.fillStyle = '#ffe9a8'; ctx.font = '700 ' + fs + 'px Anton, Impact, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.sign, x + w / 2, y + 8 + fs / 2);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = '700 ' + fs + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.sign, x + w / 2, y + 8 + fs / 2);
   }
 }
 function drawBuildings(vis, cx, cy) {

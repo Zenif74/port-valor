@@ -861,3 +861,73 @@ interactive stayed within budget in every run (112–136 ms of 139). Bank ready 
 Phase 6 and Phase 7 builds alternated gave 505/636/1462 ms and 567/582/657 ms. Phase 7 does not touch the
 bank code path (three gain values), and on a quiet machine at the end of Phase 6 the bank was ready in
 502 ms (budget 561). A clean rerun with nothing else running is still owed.
+
+# Classroom retention decisions (2026-12-22)
+
+Audience: school teenagers on iPads, phones and Chromebooks, in 2 to 5 minute sessions. Each ambiguous point took the simplest robust option. Everything here was checked in desktop Chromium with touch and device emulation; nothing was tried on a real iPad, phone or Chromebook.
+
+## Reliability prerequisites
+- Context-loss recovery, fists by default and the full map already existed; they got tests. Pooling and the blocked-exit check were missing.
+- **Pooling.** `addP(type, x, y, vx, vy, life, max, s, g, c, a, r)` takes plain arguments and refills objects from `partPool`; tracers use `tracerPool`. Live particles are packed in place, so there is no per-frame splice and draw order is kept.
+- **Blocked exit.** Order: driver door, passenger door, behind, in front, then a widening ring up to 160 units. A spot is blocked by a building, a solid, water, another car, or a wall between it and the car. Bailing out of a moving car uses the free side. Before this, leaving a car beside a wall put the player inside the building.
+
+## P0: session shape
+- **Continue** resumes the mode played last. The brief says free roam; a player who left in story mode goes back to the story city instead, so they do not lose their place. Place, car, health and weapon in hand come back. A saved place inside a wall, in water or out of the map falls back to the start point.
+- **New game** opens the mode menu. Free roam there asks "Keep my cash and guns" or "Start from zero", so one tap never erases a wallet.
+- **Checkpoint interval: 150 s** of active play (paused, knocked-out and cutscene time does not count), plus one when a chapter is passed.
+- **Retry.** R or the Retry button. Free roam: respawn at the last calm place (no stars, not hurt for 5 s, sampled every 5 s). Mission: restart at the step that was lost, with the stars that step had. The old prompt still opens if the button is ignored.
+- **Autosave.** 0.5 s after a change to money, guns, reserve ammo, weapon in hand, mission step or unlock; the place at least every 20 s; at once on pagehide, on hiding the tab, and as a police chase, gang fight or chase step starts.
+- **Schema.** `SAVE_V = 2`; `MIGRATE[n]` lifts version n to n + 1. Version 1 is any save without a `v` field. Version 2 adds `pos` and, for the story, `cur` (the mission step).
+- **Blocked storage** keeps the session in memory and shows one notice. `navigator.storage.persist()` is asked once per device.
+- **Teacher screen.** Esc or ~ (Shift and the backquote key), a page button under II, hiding the tab, or leaving full screen with Esc. An open gun store, map, weapon wheel or cutscene takes Esc first, as before; ~ always hides at once. A plain backquote still picks fists. **P is now the pause key**, so `regression.js` flow 7 and `music.js` press P where they pressed Esc.
+- **Discreet** hides the HUD, notices and siren edge glow, and removes 60% of the colour. Touch controls stay visible.
+
+## P1: silent, one hand, no gore
+- Sound is off for everyone until turned on, including players from before this change. `initAudio()` is only reached through `wantAudio()` or `soundOn()`. The "Sound on" offer shows on the first screen until it is tapped or a game starts; after that, Settings or M.
+- Siren glow swings about once a second and is steady when the device asks for reduced motion. Damage and low health darken the edges.
+- **One-hand** is automatic when the short side of the screen is under 600 px. Pad 380 x 320 px at the bottom, on the side touched last when the screen is wider. On foot: drag walks, tap attacks (nearest hostile in sight, never a bystander picked by itself), swipe up enters or leaves. In a car: hold left, middle or right; pull down to brake and reverse. The car only drives while the thumb is down.
+- The death screen reads KNOCKED OUT in white. Blood particles and pools were removed from the code, not hidden.
+
+## P2: progress and rewards
+- **Job** = a chapter passed, a gang corner cleared, a chase of 2+ stars lost, or a mystery call finished. XP: job 100, first chapter pass 300 (replay 80), mystery call 120, new car driven 40, checkpoint 30. Rank n to n + 1 costs 150 + 100(n - 1) XP and pays $50 x the new rank. District control: job 10%, new car 4%, checkpoint 3%.
+- **Unlocks (jobs):** sedan 0, hatchback 1, pickup 2, muscle 4, SUV 6, sports 9, taxi 12, van 16, police cruiser 20, SWAT truck 26. Unlocked cars can be parked nearby from the pause menu, not while wanted.
+- The meters are on the pause screen, which opens on them; the full map keeps its space for the map.
+- **Checkpoint bonus: 25%.** Rolled with mulberry32 from the save's seed and the checkpoint number.
+
+| Bonus | Share | Content |
+|---|---|---|
+| Cash | 45% | $100, 150, 200, 250, 300 or 400 |
+| Ammo | 25% | 2 magazines for the gun in hand; $150 with no gun |
+| Car | 15% | sports, muscle or SUV parked nearby; $200 if there is no room |
+| Mystery call | 15% | next session: a package 600 to 1,200 units away, 150 s, $300 to $500 and a job |
+
+- **Daily run.** The brief asks for a fixed world seed per day and also for world generation to stay as it is. The city map is therefore the same every day, and the date seeds the start point, parked cars, traffic and people. What happens after the start is live and not replayable. Five minutes or one knock-out. Score = stars x 1,000 + dollars earned + seconds x 5. It never touches the free-roam wallet.
+- **Dynamic difficulty.** 3 knock-outs with no checkpoint between them: aggression -0.12, healing +0.12. 5 unbroken minutes at 3+ stars: aggression +0.10. Caps: aggression 0.76 to 1.30, healing 1.00 to 1.24. Aggression scales police aim, fire rate and dispatch. The last 40 changes are kept in `pv.prog` and printed to the console. The daily run always uses 1.
+- **Loss limits.** Hospital fee 10% of cash, at most $500. A failed mission costs nothing.
+
+## P3: low-end and school networks
+- **School mode** = Low with 100 particles and no reverb. Auto picks it on touch, ChromeOS, or 4 GB and less. Low stays as a manual choice. The 30 fps cap is off by default.
+- **Font.** Added by script, so it cannot block. Before this, a font server that never answered (a filtered network) stopped the game from starting at all.
+- **Service worker.** `sw.js` at the root, on https only (or `?sw=1`), so local development never sees cached files. `CACHE_V` is a hash of the page and scripts: run `node tests/offline.js --stamp` before a deploy, and the test fails when it is out of date. The 9.7 MB of music is stored only once a player turns sound on, so a silent class does not download it; without it the synthesized songs play.
+- `deploy.sh` (not in git) now copies `sw.js` too.
+
+## Measurements
+This machine, Chromium, load average 2 to 5, medians.
+
+| | Result |
+|---|---|
+| Menu ready | 121 ms (118 to 125, 7 runs) |
+| Continue tap to first playable frame | 52 ms (51 to 54, 7 runs) |
+| Startup to playable | about 174 ms, without the player's own reaction time |
+| Sound bank ready, menu idle | 494 ms, against 498 ms for the previous build (budget 561) |
+| Sound bank ready, starting a game on the same tap | 1.13 s, against 1.12 s for the previous build |
+
+Frame time, `bench.js`, 100 frames a spot, 95% / 90% trimmed ms:
+
+| | Downtown | Uptown | Suburbs | Coast |
+|---|---|---|---|---|
+| Previous build, Low | 0.927 / 0.900 | 0.639 / 0.603 | 0.653 / 0.636 | 0.452 / 0.433 |
+| This build, Low | 0.901 / 0.875 | 0.853 / 0.592 | 0.663 / 0.645 | 0.482 / 0.464 |
+| This build, School | 0.911 / 0.884 | 0.845 / 0.598 | 0.660 / 0.644 | 0.478 / 0.459 |
+
+The 95% uptown figure moves with a few slow map-drawing frames; the 90% figures are level with the previous build. The sound bank number left open by pass 2 is settled by the third row.

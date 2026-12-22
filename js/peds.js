@@ -143,7 +143,7 @@ function drawPed(p) {
   if (pose === 'phone') { ctx.fillStyle = '#111'; ctx.fillRect(rh[0] - 0.8, rh[1] - 1.8, 2.2, 3.4); ctx.fillStyle = 'rgba(140,200,255,.85)'; ctx.fillRect(rh[0] - 0.4, rh[1] - 1.4, 1.4, 2.6); }
   ctx.fillStyle = L.skinD; circ(ctx, 0.6, 0, 2.4); ctx.fill();
   drawHead(L, 0.9);
-  if (p.flinch > 0) { ctx.fillStyle = `rgba(255,40,40,${p.flinch * 2})`; circ(ctx, 0, 0, 8); ctx.fill(); }
+  if (p.flinch > 0) { ctx.fillStyle = `rgba(255,255,255,${p.flinch * 2})`; circ(ctx, 0, 0, 8); ctx.fill(); }
   ctx.restore();
   if (p.state === 'call') { // a pulsing ring so the player can spot the caller and stop the call
     const k = (p.animT * 1.6) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.75 * (1 - k)})`; ctx.lineWidth = 2; circ(ctx, p.x, p.y, 10 + k * 14); ctx.stroke();
@@ -383,7 +383,7 @@ function updatePed(p, dt) {
       p.x += p.vx * dt; p.y += p.vy * dt; const f = Math.max(0, 1 - 6 * dt); p.vx *= f; p.vy *= f; pushObj(p, 6, true);
       if (hyp(p.vx, p.vy) < 4) { p.vx = 0; p.vy = 0; }
     }
-    if (!p.vx && !p.pool) { p.pool = true; addPool(p.x + Math.cos(p.a) * 3, p.y + Math.sin(p.a) * 3); }
+    if (!p.vx && !p.pool) { p.pool = true; koStars(p.x + Math.cos(p.a) * 3, p.y + Math.sin(p.a) * 3); }
     return;
   }
   if (p.state === 'dragged') return;

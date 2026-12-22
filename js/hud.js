@@ -1,6 +1,6 @@
 'use strict';
 // ================= HUD: minimap, weapon panel + wheel, money, wanted stars =================
-const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", sans-serif';
+const FONT = 'Anton, Impact, Haettenschweiler, "Arial Narrow Bold", "Avenir Next Condensed", system-ui, Arial, sans-serif';
 const wheel = { open: false, byTab: false, hover: null };
 let hudWeapRect = { x: 0, y: 0, w: 0, h: 0 };
 let notices = [], areaLabel = { text: '', sub: '', t: 0 }, carLabel = { text: '', t: 0 };
@@ -110,14 +110,14 @@ function drawMinimap() {
 
 // ---------- top-right panel ----------
 function drawWeaponPanel() {
-  const w = 240, h = 78, x = VW - w - 22, y = 22;
+  const S = VW < 560, w = S ? 140 : 240, h = 78, x = VW - w - (S ? 10 : 22), y = 22; // narrow phones get a smaller box beside the pause button
   hudWeapRect = { x, y, w, h };
   const hover = mouse.x > x && mouse.x < x + w && mouse.y > y && mouse.y < y + h && !wheel.open;
   const g = ctx.createLinearGradient(x, y, x + w, y); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)'); g.addColorStop(1, hover ? 'rgba(30,30,30,.82)' : 'rgba(0,0,0,.62)');
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
   if (hover) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
   const cw = curW(), am = player.cur >= 0 ? player.ammo[player.cur] : null;
-  weaponIcon(ctx, player.cur, x + 92, y + 34, 0.95, '#f2f2f2');
+  weaponIcon(ctx, player.cur, x + (S ? 58 : 92), y + (S ? 32 : 34), S ? 0.62 : 0.95, '#f2f2f2');
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
   if (am) { outlined(String(am.mag), x + w - 52, y + 66, 26, am.mag === 0 ? '#ff5a5a' : '#fff', 'right'); outlined(String(am.res), x + w - 10, y + 66, 18, '#bdbdbd', 'right'); }
   else outlined('FISTS', x + w - 10, y + 66, 24, '#fff', 'right');
@@ -186,6 +186,7 @@ function onHudClick() {
   if (onMinimap(mouse.x, mouse.y)) { openMap(); return true; }
   const sp = shopPromptRect; if (sp && mouse.x > sp.x && mouse.x < sp.x + sp.w && mouse.y > sp.y && mouse.y < sp.y + sp.h) { const s = nearStore(); if (s) openShop(s); return true; }
   const pr = pauseRect(); if (mouse.x > pr.x && mouse.x < pr.x + pr.w && mouse.y > pr.y && mouse.y < pr.y + pr.h) { openPause(); return true; }
+  const dr = deskRect(); if (mouse.x > dr.x && mouse.x < dr.x + dr.w && mouse.y > dr.y && mouse.y < dr.y + dr.h) { deskOn(); return true; }
   const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
   return false;
 }
@@ -344,7 +345,7 @@ function drawFullMap() {
   // title + legend
   outlined('MAP', r.x + 18, r.y + 40, 30, '#fff', 'left');
   ctx.font = 'bold 12px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#ddd';
-  ctx.fillText(T ? 'Tap to set a waypoint · drag to pan · tap a marker for details' : 'Click to set a waypoint · drag to pan · scroll to zoom · Esc to close', r.x + 18, r.y + 62);
+  ctx.fillText(T ? (VW < 560 ? 'Tap to set a waypoint · drag to pan' : 'Tap to set a waypoint · drag to pan · tap a marker for details') : 'Click to set a waypoint · drag to pan · scroll to zoom · Esc to close', r.x + 18, r.y + 62);
   // tooltip
   if (fmap.tip) drawMapTip(fmap.tip, btns);
   fmap.btns = btns;
@@ -409,11 +410,46 @@ addEventListener('mouseup', e => { if (fmap.open && e.button === 0) mapPointerUp
 function drawPauseBtn() {
   const r = pauseRect(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rr(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillRect(r.x + 15, r.y + 13, 5, 20); ctx.fillRect(r.x + 26, r.y + 13, 5, 20);
+  const d = deskRect(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rr(ctx, d.x, d.y, d.w, d.h, 8); ctx.fill(); // a lined page: the teacher screen
+  ctx.fillStyle = '#fff'; ctx.fillRect(d.x + 14, d.y + 10, 18, 26); ctx.fillStyle = '#555'; for (let k = 0; k < 4; k++) ctx.fillRect(d.x + 17, d.y + 15 + k * 5, k === 3 ? 7 : 12, 1.5);
+}
+function edgeShade(r0, r1, a) {
+  const g = ctx.createRadialGradient(VW / 2, VH / 2, Math.max(VW, VH) * r0 * 0.75, VW / 2, VH / 2, Math.max(VW, VH) * r1 * 0.75);
+  g.addColorStop(0, 'rgba(12,14,24,0)'); g.addColorStop(1, `rgba(12,14,24,${clamp(a, 0, 1)})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+}
+// what a siren sounds like, seen: a soft blue and red glow on the left and right edges, stronger on the side it comes from.
+// About one swing a second and never a hard flash.
+const CALM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function drawSirenEdge() {
+  const f = player.inCar || player; let l = 0, r = 0;
+  for (const c of activeCars) if (c.siren && !c.wreck && c !== player.inCar) { const d = hyp(c.x - f.x, c.y - f.y), k = 1 - d / 1300; if (k > 0) { const s = clamp((c.x - f.x) / 400, -1, 1); l = Math.max(l, k * (0.65 - s * 0.35)); r = Math.max(r, k * (0.65 + s * 0.35)); } }
+  if (l < 0.02 && r < 0.02) return;
+  const w = Math.min(90, VW * 0.12), ph = CALM ? 0.5 : 0.5 + 0.5 * Math.sin(gameTime * 7);
+  const side = (x0, x1, col, a) => { const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.fillRect(Math.min(x0, x1), 0, w, VH); };
+  side(0, w, '60,120,255', 0.5 * l * ph); side(0, w, '210,70,90', 0.4 * l * (1 - ph)); side(VW, VW - w, '210,70,90', 0.4 * r * ph); side(VW, VW - w, '60,120,255', 0.5 * r * (1 - ph));
+}
+// Discreet setting: no minimap, money, stars, notices or coloured edges; only what is needed to play and get back out
+function drawDiscreet(T) {
+  drawPauseBtn(); shopPromptRect = null;
+  for (let i = notices.length - 1; i >= 0; i--) { notices[i].life -= hudDt; if (notices[i].life <= 0) notices.splice(i, 1); }
+  if (T) drawTouch();
+  if (wheel.open) drawWheel();
+  if (shop.open) { drawShop(); return; }
+  if (fmap.open) { drawFullMap(); return; }
+  if (!T && !player.dead) { ctx.fillStyle = 'rgba(255,255,255,.8)'; circ(ctx, mouse.x, mouse.y, 2); ctx.fill(); }
+}
+// under the money and stars: how close the next unlock (or the day's best) is
+function drawNext() {
+  if (STORY.M) return; const g = gameMode === 'daily' ? dailyGoal() : nextUnlock(); if (!g) return;
+  const w = 150, x = VW - 24, y = 206; ctx.font = 'bold 12px system-ui, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(g.text, x, y); ctx.fillStyle = '#fff'; ctx.fillText(g.text, x, y);
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - w, y + 6, w, 7); ctx.fillStyle = '#f2a83a'; ctx.fillRect(x - w + 1, y + 7, (w - 2) * clamp(g.k, 0, 1), 5);
 }
 function drawHUD() {
   const T = touchOn();
   if (STORY.cut) { drawStoryHUD(); return; }
-  drawMinimap(); drawWeaponPanel(); drawPauseBtn();
+  if (SET.discreet) { drawDiscreet(T); return; }
+  drawMinimap(); drawWeaponPanel(); drawPauseBtn(); drawNext();
   // location: bottom-right on desktop, under the minimap on touch
   const f = player.inCar || player, dname = areaName(f.x, f.y);
   if (dname !== areaLabel.text) { areaLabel.text = dname; areaLabel.t = 4; }
@@ -426,14 +462,14 @@ function drawHUD() {
   if (player.inCar) {
     const c = player.inCar, kmh = Math.round(Math.abs(c.speed) / 13 * 3.6);
     const sx = 22, sy = T ? ly + 64 : VH - 26;
-    if (carLabel.t > 0) { carLabel.t -= hudDt; ctx.globalAlpha = clamp(carLabel.t, 0, 1); outlined(carLabel.text, T ? VW / 2 : VW - 24, T ? 110 : VH - 98, 30, '#fff', T ? 'center' : 'right'); ctx.globalAlpha = 1; }
+    if (carLabel.t > 0) { carLabel.t -= hudDt; ctx.globalAlpha = clamp(carLabel.t, 0, 1); outlined(carLabel.text, T ? VW / 2 : VW - 24, T ? (VW < 560 ? VH * 0.4 : 110) : VH - 98, 30, '#fff', T ? 'center' : 'right'); ctx.globalAlpha = 1; }
     outlined(kmh + ' KM/H', sx, sy, 30, '#fff', 'left');
     const by = T ? sy + 14 : VH - 70;
     const hpf = clamp(c.hp / c.T.hp, 0, 1); ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(22, by, 150, 8); ctx.fillStyle = hpf > 0.5 ? '#e0e0e0' : hpf > 0.25 ? '#f2c14e' : '#ff4a4a'; ctx.fillRect(23, by + 1, 148 * hpf, 6);
     ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#bbb'; ctx.fillText('VEHICLE', 22, by - 4);
   }
   // notices
-  let ny = 44;
+  let ny = VW < 560 ? 22 + mR * 2 + (player.inCar ? 186 : 116) : 44;
   for (let i = notices.length - 1; i >= 0; i--) {
     const n = notices[i]; n.life -= hudDt; if (n.life <= 0) { notices.splice(i, 1); continue; }
     ctx.globalAlpha = clamp(n.life * 2, 0, 1); ctx.font = 'bold 15px system-ui, -apple-system, Arial, sans-serif'; const w = ctx.measureText(n.t).width + 28;
@@ -455,9 +491,10 @@ function drawHUD() {
     const c = nearestEnterable();
     if (c) { ctx.font = 'bold 14px Arial'; const t = c.driver ? 'Press F to hijack' : 'Press F to enter'; const w = ctx.measureText(t).width + 26; ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(22, VH - 58, w, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 35, VH - 37); }
   }
-  // hurt vignette
-  if (player.hurtFlash > 0) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.3, VW / 2, VH / 2, VH * 0.8); g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, `rgba(160,0,0,${player.hurtFlash * 0.7})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
-  if (player.hp < 30 && !player.dead) { const g = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.4, VW / 2, VH / 2, VH * 0.85); g.addColorStop(0, 'rgba(120,0,0,0)'); g.addColorStop(1, `rgba(120,0,0,${0.25 + Math.sin(gameTime * 6) * 0.1})`); ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH); }
+  // damage and low health: dark edges (no red flash)
+  if (player.hurtFlash > 0) edgeShade(0.3, 0.8, player.hurtFlash * 0.75);
+  if (player.hp < 30 && !player.dead) edgeShade(0.4, 0.85, 0.42 + Math.sin(gameTime * 6) * 0.14);
+  drawSirenEdge();
   drawObjectiveArrow();
   if (WAYPOINT && !storyRoute()) edgeArrow(WAYPOINT.x, WAYPOINT.y, '#c77dff');
   drawStoryHUD();
@@ -465,6 +502,7 @@ function drawHUD() {
   if (wheel.open) drawWheel();
   if (shop.open) { drawShop(); return; }
   if (fmap.open) { drawFullMap(); return; }
+  if (T && oneHand() && TC.lock && !player.dead) { const z = cam.zoom, X = VW / 2 + (TC.lock.x - cam.x) * z, Y = VH / 2 + (TC.lock.y - cam.y) * z; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; circ(ctx, X, Y, 14); ctx.stroke(); }
   // aim: crosshair for mouse, laser sight and lock ring for touch
   if (!player.dead && started) {
     if (T) {
@@ -487,8 +525,8 @@ function drawHUD() {
   }
   if (player.dead) {
     const k = clamp(wastedT / 1.2, 0, 1);
-    ctx.fillStyle = `rgba(0,0,0,${0.35 * k})`; ctx.fillRect(0, VH / 2 - 60, VW, 110);
-    ctx.globalAlpha = k; outlined('WASTED', VW / 2, VH / 2 + 26, 96, '#d72f2f', 'center'); ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgba(10,12,18,${0.55 * k})`; ctx.fillRect(0, 0, VW, VH);
+    ctx.globalAlpha = k; outlined('KNOCKED OUT', VW / 2, VH / 2 + 10, Math.min(84, VW / 6.2), '#ffffff', 'center'); ctx.globalAlpha = 1;
   }
   if (SET.fps) { ctx.font = 'bold 12px monospace'; ctx.textAlign = 'left'; ctx.fillStyle = '#0f0'; ctx.fillText(`${PERF.shown} fps · ${Q.name} · ${Math.round(DPR * 100) / 100}x`, 22 + mR * 2 + 84, 40); }
   if (SET.fps === 'debug') drawDebug(22 + mR * 2 + 84, 58);

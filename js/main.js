@@ -16,18 +16,30 @@ function playerDamage(d) {
   if (player.hp <= 0) { player.hp = 0; die(); }
 }
 function die() {
-  player.dead = true; wastedT = 0; wheel.open = false; SND.wasted(); touchReset(); STORY.onDeath();
+  player.dead = true; wastedT = 0; wheel.open = false; SND.wasted(); touchReset(); STORY.onDeath(); ddaKO();
   if (player.seq) { const c = player.seq.c; if (c.ai) c.ai.mode = 'traffic'; player.seq = null; }
   if (!player.inCar) { player.state = 'dead'; player.vx = player.vy = 0; }
 }
 function respawn() {
   if (player.inCar) { player.inCar.player = false; player.inCar = null; }
-  const sp = gameMode === 'story' ? LOC.home : SPAWN;
+  const sp = SAFE.at && openGround(SAFE.at.x, SAFE.at.y) || (gameMode === 'story' ? LOC.home : SPAWN); // back to the last calm place, so little travel is lost
   Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0, roll: 0 });
-  const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
+  const fee = Math.min(500, Math.floor(money * 0.1)); money -= fee; // never more than 10% of the cash
+  if (fee) notify(`Hospital bill: -$${fee}`);
   clearWanted(); if (heli) heli.leave = true;
   for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
   player.ammo.forEach((w, i) => { if (player.owned[i]) w.mag = Math.max(w.mag, 1); });
+}
+
+// ---------- instant retry ----------
+// R or the large Retry button: a failed mission restarts at the step it failed on, a death in the open city respawns. No menu.
+function retryReady() { return started && !paused && !DESK.on && !STORY.cut && (player.dead || !!STORY.failInfo); }
+function retryNow() {
+  if (!started || (!player.dead && !STORY.failInfo)) return;
+  if (gameMode === 'daily') { dailyCommit(); startGame('daily'); return; }
+  const f = STORY.failInfo; $('prompt').classList.remove('on'); if (paused) { paused = false; audioPause(false); }
+  if (f) { STORY.failInfo = null; STORY.banner = null; wastedT = 0; STORY.retry(f.idx, f.cp); } else respawn();
+  timeScale = 1; player.hurtFlash = 0; last = performance.now(); SND.ui();
 }
 
 // ---------- entering / hijacking ----------
@@ -45,6 +57,21 @@ function startEnter(c) {
   player.seq = { c, type: c.driver ? 'hijack' : 'enter', phase: 'approach', t: 0, total: 0, punches: 0 };
   if (c.ai) c.ai.mode = 'hold';
 }
+// where the player can stand after leaving a car: driver door first, then passenger door, then behind and in front.
+// A spot is blocked by a building, a solid, water or another car, or when a wall lies between it and the car.
+function exitBlocked(c, lx, ly) {
+  const p = l2w(c, lx, ly), w = worldPush(p.x, p.y, 7);
+  if (hyp(w[0], w[1]) > 0.5 || !los(c.x, c.y, p.x, p.y)) return true;
+  for (const o of cars) if (o !== c && Math.abs(o.x - p.x) < 60 && Math.abs(o.y - p.y) < 60) { const q = w2l(o, p.x, p.y); if (Math.abs(q.x) < o.l / 2 + 5 && Math.abs(q.y) < o.w / 2 + 5) return true; }
+  return false;
+}
+function exitSpot(c) {
+  const d = doorLocal(c), e = c.l / 2 + 12;
+  for (const s of [d, { x: d.x, y: -d.y }, { x: -e, y: 0 }, { x: e, y: 0 }]) if (!exitBlocked(c, s.x, s.y)) return s;
+  // boxed in on all four sides: search outward for the nearest free ground
+  for (let r = 40; r <= 160; r += 15) for (let k = 0; k < 12; k++) { const s = { x: Math.cos(k * TAU / 12) * r, y: Math.sin(k * TAU / 12) * r }; if (!exitBlocked(c, s.x, s.y)) return s; }
+  return d;
+}
 function startExit() {
   const c = player.inCar; if (!c) return;
   if (Math.abs(c.speed) > 40) { startBail(c); return; } // bail out: the car keeps rolling, no brake
@@ -53,13 +80,14 @@ function startExit() {
 // ---------- bailing out of a moving car ----------
 function startBail(c) {
   const sp = hyp(c.vx, c.vy), st = seatLocal(c), seat = l2w(c, st.x, st.y);
-  const sx = Math.sin(c.a), sy = -Math.cos(c.a); // driver-side normal (the car's local -y)
+  const dl = doorLocal(c), side = exitBlocked(c, dl.x, dl.y) && !exitBlocked(c, dl.x, -dl.y) ? -1 : 1; // jump out on the free side
+  const sx = Math.sin(c.a) * side, sy = -Math.cos(c.a) * side; // driver-side normal (the car's local -y), flipped when that side is blocked
   const imp = 150 + Math.min(120, sp * 0.15);
   c.player = false; c.door = 0.6; c.thr = 0; c.brk = 0; c.hb = false; c.coast = true; c.braking = false;
   player.inCar = null; player.hidden = false; player.under = false;
-  player.x = seat.x + sx * (c.w / 2 + 6); player.y = seat.y + sy * (c.w / 2 + 6);
+  player.x = (side > 0 ? seat.x : c.x) + sx * (c.w / 2 + 6); player.y = (side > 0 ? seat.y : c.y) + sy * (c.w / 2 + 6);
   player.vx = c.vx * 0.4 + sx * imp; player.vy = c.vy * 0.4 + sy * imp;
-  player.a = c.a - PI / 2; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
+  player.a = c.a - PI / 2 * side; player.roll = 0; player.rollV = (Math.random() < 0.5 ? -1 : 1) * (9 + sp / 60);
   player.seq = { c, type: 'bail', phase: 'tumble', t: 0, total: 0, speed: sp, dur: clamp(0.6 + sp / 700, 0.6, 1.2) };
   SND.door(c.x, c.y); SND.thud(player.x, player.y); camKick(Math.min(10, 3 + sp / 80));
   carLabel.t = 0; touchReset();
@@ -73,7 +101,7 @@ function runBail(dt) {
     const pu = pushObj(P, 7, false); if (pu[0] || pu[1]) { P.vx *= 0.4; P.vy *= 0.4; }
     P.roll += P.rollV * dt; P.rollV *= Math.max(0, 1 - 1.4 * dt);
     P.pose = 'flail'; P.animT += dt; P.moveAmt = 0; P.running = false;
-    if (Math.random() < 0.35 && hyp(P.vx, P.vy) > 60) addP({ t: 'dust', x: P.x, y: P.y, vx: -P.vx * 0.1, vy: -P.vy * 0.1, life: 0.5, max: 0.5, s: 3 });
+    if (Math.random() < 0.35 && hyp(P.vx, P.vy) > 60) addP('dust', P.x, P.y, -P.vx * 0.1, -P.vy * 0.1, 0.5, 0.5, 3);
     if (S.t >= S.dur) {
       S.phase = 'recover'; S.t = 0; S.roll0 = wrapA(P.roll); SND.thud(P.x, P.y);
       if (S.speed > 120) playerDamage(lerp(5, 15, clamp((S.speed - 120) / 400, 0, 1))); // landing hurts at speed
@@ -138,8 +166,8 @@ function runSeq(dt) {
       player.pose = 'punch'; player.punch = pk;
       for (let i = 0; i < hits.length; i++) if (S.punches === i && S.t >= hits[i]) {
         S.punches++; SND.punch(d.x, d.y); camKick(4); d.snap = 0.12;
-        addP({ t: 'impact', x: d.x, y: d.y, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 9 });
-        if (Math.random() < 0.6) bleed(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
+        addP('impact', d.x, d.y, 0, 0, 0.2, 0.2, 9);
+        if (Math.random() < 0.6) puff(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
         d.hp -= 8;
       }
       if (d.snap > 0) d.snap -= dt;
@@ -172,26 +200,27 @@ function runSeq(dt) {
         c.door = 0; SND.slam(c.x, c.y); camKick(2);
         c.ai = null; c.parked = false; c.sleep = false; c.temp = false; c.siren = false; c.deployed = true;
         player.seq = null; player.under = false; player.hidden = true;
-        carLabel.text = c.T.name; carLabel.t = 3;
+        carLabel.text = c.T.name; carLabel.t = 3; gotCar(c.type);
         if (S.type === 'hijack') notify('Hijacked a ' + c.T.name);
       }
       break;
     }
     case 'stop': { player.hidden = true; if (Math.abs(c.speed) < 30) next('eopen'); break; }
     case 'eopen': {
-      c.door = ease(S.t / 0.28); player.hidden = true;
-      if (S.t >= 0.3) { next('eout'); player.hidden = false; player.under = true; c.player = false; player.inCar = null; SND.door(c.x, c.y); }
+      if (!S.out) S.out = exitSpot(c);
+      S.own = S.out.x === dl.x && S.out.y === dl.y; if (S.own) c.door = ease(S.t / 0.28); player.hidden = true; // the drawn door is the driver's
+      if (S.t >= 0.3) { S.out = exitSpot(c); next('eout'); player.hidden = false; player.under = true; c.player = false; player.inCar = null; SND.door(c.x, c.y); }
       break;
     }
     case 'eout': {
-      const k = ease(S.t / 0.38), p0 = l2w(c, st.x, st.y), p1 = l2w(c, dl.x, dl.y);
-      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a, c.a - PI / 2, k);
+      const k = ease(S.t / 0.38), p0 = l2w(c, st.x, st.y), p1 = l2w(c, S.out.x, S.out.y);
+      player.x = lerp(p0.x, p1.x, k); player.y = lerp(p0.y, p1.y, k); player.a = lerp(c.a, c.a + Math.atan2(S.out.y, S.own ? 0 : S.out.x), k);
       player.moveAmt = 0.6; player.ph += dt * 10; if (k > 0.6) player.under = false;
       if (S.t >= 0.38) next('eclose');
       break;
     }
     case 'eclose': {
-      c.door = 1 - ease(S.t / 0.22); player.pose = 'reach'; player.poseT = 1 - S.t / 0.22;
+      if (S.own) c.door = 1 - ease(S.t / 0.22); player.pose = 'reach'; player.poseT = 1 - S.t / 0.22;
       if (S.t >= 0.22) { c.door = 0; SND.slam(c.x, c.y); player.seq = null; player.under = false; c.thr = 0; c.brk = 0.3; }
       break;
     }
@@ -221,9 +250,9 @@ function handleShooting(dt) {
   else { ang = player.a; ox = player.x + Math.cos(ang) * w.len - Math.sin(ang) * 1; oy = player.y + Math.sin(ang) * w.len + Math.cos(ang) * 1; }
   const moving = hyp(player.vx, player.vy) > 60 || player.inCar;
   for (let k = 0; k < w.pellets; k++) fireRay(ox, oy, ang + (Math.random() - 0.5) * 2 * w.spread * (moving ? 1.4 : 1), w.range * (w.pellets > 1 ? rand(0.75, 1) : 1), w.dmg, player);
-  addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, a: ang });
-  addP({ t: 'smoke', x: ox, y: oy, vx: Math.cos(ang) * 30, vy: Math.sin(ang) * 30, life: 0.6, max: 0.6, s: 3, g: 10, c: 170 });
-  if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP({ t: 'shell', x: player.x + Math.cos(ang) * 8, y: player.y + Math.sin(ang) * 8, vx: -Math.sin(ang) * rand(60, 110) + rand(-20, 20), vy: Math.cos(ang) * rand(60, 110) + rand(-20, 20), life: 2.5, max: 2.5, r: rand(0, TAU) });
+  addP('flash', ox, oy, 0, 0, 0.05, 0.05, player.cur === 3 ? 16 : player.cur === 2 ? 13 : 9, 0, 0, ang);
+  addP('smoke', ox, oy, Math.cos(ang) * 30, Math.sin(ang) * 30, 0.6, 0.6, 3, 10, 170);
+  if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP('shell', player.x + Math.cos(ang) * 8, player.y + Math.sin(ang) * 8, -Math.sin(ang) * rand(60, 110) + rand(-20, 20), Math.cos(ang) * rand(60, 110) + rand(-20, 20), 2.5, 2.5, 0, 0, 0, 0, rand(0, TAU));
   SND.shot(player.cur, ox, oy); camKick(w.recoil);
   alertPeds(ox, oy, 480);
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
@@ -233,18 +262,18 @@ function handleShooting(dt) {
 // "aim held" (pass 2): desktop = right mouse button held, or the left button while firing, or just after a shot;
 // touch = the aim stick past its 0.18 dead zone. Peds react to a gun aimed at them only while this is true.
 function aimHeld() {
-  if (touchOn()) return !!(TC.aim.on && TC.aim.mag > 0.18);
+  if (touchOn()) return !!(TC.aim.on && TC.aim.mag > 0.18) || TC.tapUntil > performance.now();
   return !!(mouse.aim || mouse.down || player.aimT > 0);
 }
 function updatePlayer(dt) {
   const P = player; if (P.aimT > 0) P.aimT -= dt;
-  if (P.dead) { wastedT += dt; if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
+  if (P.dead) { wastedT += dt; if (gameMode === 'daily') { if (wastedT > 1) dailyEnd(); } else if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
   P.sinceHurt += dt; if (P.hurtFlash > 0) P.hurtFlash = Math.max(0, P.hurtFlash - dt * 1.5);
-  if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
+  if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * ddaRegen() * dt);
   P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
   for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
-  if (keysPressed.Digit0 || keysPressed.Backquote) selectWeapon(-1);
-  if (keysPressed.KeyM) setMuted(!muted);
+  if (keysPressed.Digit0 || (keysPressed.Backquote && !keys.ShiftLeft && !keys.ShiftRight)) selectWeapon(-1); // Shift+` is ~, the teacher screen
+  if (keysPressed.KeyM) soundOn(!SET.sound || muted);
   if (keysPressed.KeyQ) cycleStation();
   if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
   if (P.seq) { runSeq(dt); return; }
@@ -255,7 +284,9 @@ function updatePlayer(dt) {
     const up = keys.KeyW || keys.ArrowUp, dn = keys.KeyS || keys.ArrowDown, lf = keys.KeyA || keys.ArrowLeft, rt = keys.KeyD || keys.ArrowRight;
     c.thr = (up ? 1 : 0) - (dn ? 1 : 0); c.brk = 0; c.hb = !!keys.Space;
     let ts = (rt ? 1 : 0) - (lf ? 1 : 0);
-    if (T && TM.on && TM.mag > 0.15 && !dn) { // point-to-drive: the car turns toward the stick direction
+    if (T && TC.one.on && oneHand()) { // one-hand: hold a side to drive that way, pull the thumb down to brake and reverse
+      const O = oneSteer(); ts = O.st; if (O.brake) c.thr = -1; else c.thr = 1;
+    } else if (T && TM.on && TM.mag > 0.15 && !dn) { // point-to-drive: the car turns toward the stick direction
       const da = wrapA(TM.a - c.a);
       if (c.tRev) { if (Math.abs(da) < 1.5 || c.speed > 80) c.tRev = false; } else if (Math.abs(da) > 2.25 && c.speed < 60) c.tRev = true;
       if (c.tRev) { c.thr = -Math.min(1, TM.mag * 1.2); ts = clamp(-wrapA(TM.a - c.a - PI) * 2.2, -1, 1); }
@@ -263,7 +294,7 @@ function updatePlayer(dt) {
     }
     steerInput(c, ts, dt);
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
-    c.braking = (dn && c.speed > 20) || c.hb;
+    c.braking = ((dn || (T && c.thr < 0)) && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;
     if (keysPressed.KeyH) { SND.horn(c.x, c.y, c); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120, false, 'horn'); }
     if (c.isCop && keysPressed.KeyG) { c.siren = !c.siren; SND.ui(); }
@@ -449,9 +480,10 @@ function render() {
   drawHeli(cx, cy);
   drawMarkersOver(cx, cy);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (player.dead && started) { // desaturate the world while wasted (canvas blend; CSS filters are slow on iPad Safari)
+  if (player.dead && started) { // desaturate the world while knocked out (canvas blend; CSS filters are slow on iPad Safari)
     ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${clamp(wastedT * 1.5, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over';
   }
+  if (SET.discreet) { ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = 'rgba(128,128,128,.6)'; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over'; } // muted colours
   if (started) drawHUD();
 }
 
@@ -460,8 +492,8 @@ function render() {
 const PARK_FILL = 0.72;
 function spawnParked() { parkSpots.forEach((s, i) => { if (((i * 2654435761) >>> 0) % 1000 < PARK_FILL * 1000) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }); }
 function resetWorld() {
-  shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
-  for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
+  EVENT.p = null; EVENT.wait = 0; POL.peak = 0; SAFE.at = null; shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
+  for (const A of [peds, pickups, parts, tracers, floats, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
   WIT.caller = null; WIT.cool = 0; POL.fired = false; POL.blockT = 0; for (const H of HANGOUTS) { H.members = []; H.cool = 0; }
@@ -490,27 +522,222 @@ function menuTick(dt) {
   listener.x = cam.x; listener.y = cam.y;
 }
 
-// ---------- debounced save ----------
-// money changes (and in free roam, guns and ammo) are written 2.5 s after they settle, and flushed when the page is hidden or closed
-const SAVE = { t: 0, last: null };
+const DESK = { on: false }; // the teacher screen (menu.js); declared here because the first frame can run before menu.js has loaded
+
+// ---------- autosave ----------
+// Money, guns, reserve ammo, the weapon in hand, mission steps and unlocks are written SAVE.wait s after they change, the place
+// every SAVE.every s, and everything at once when the page is hidden or closed.
+const SAVE = { t: 0, last: null, wait: 0.5, every: 20, posT: 0 };
+// last place that was calm (on open ground, no stars, not under fire): where a death puts the player back
+const SAFE = { at: null, t: 0 };
+function saveSoon() { if (SAVE.t <= 0) SAVE.t = SAVE.wait; }
 function saveSig() {
-  if (gameMode !== 'free') return money;
-  let s = money + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].mag + ':' + player.ammo[i].res + ','; return s;
+  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s;
 }
 function saveTick(dt) {
-  if (!started || player.dead) return;
+  if (!started) return;
+  if (STORE.warn) { STORE.warn = false; notify('This device will not save. Progress lasts until you close the page.'); }
+  if (player.dead) return;
   const sig = saveSig();
   if (SAVE.last === null) SAVE.last = sig;
-  if (sig !== SAVE.last) { SAVE.last = sig; SAVE.t = 2.5; }
+  if (sig !== SAVE.last) { SAVE.last = sig; saveSoon(); }
+  if (!paused && !DESK.on) { SAVE.posT += dt; if (SAVE.posT >= SAVE.every) saveSoon(); }
   if (SAVE.t > 0) { SAVE.t -= dt; if (SAVE.t <= 0) flushSave(); }
 }
+// nearest standable ground to a point, or null when the point is not a usable place
+function openGround(x, y) {
+  if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y) || x < WX0 || x > WW || y < 0 || y > WH) return null;
+  const o = { x, y }; for (let i = 0; i < 8; i++) { const p = pushObj(o, 8); if (Math.abs(p[0]) + Math.abs(p[1]) < 0.01) break; }
+  const w = worldPush(o.x, o.y, 7); return hyp(w[0], w[1]) < 0.5 && !inBuilding(o.x, o.y, 0) && !isWater(o.x, o.y) ? o : null;
+}
+// where the player is, what they drive and how they are: enough to put them back
+function posSnap() {
+  const c = !player.dead && !player.seq ? player.inCar : null, at = player.dead ? SAFE.at || SPAWN : c || player;
+  return { x: Math.round(at.x), y: Math.round(at.y), a: +(c || player).a.toFixed(2), hp: Math.max(30, Math.round(player.hp)), armor: Math.round(player.armor), cur: player.cur,
+    car: c && !c.wreck && !c.burning ? { type: c.type, col: c.col, hp: Math.round(c.hp) } : null };
+}
+function placeAt(pos) { // puts the player at a posSnap(); false when the place is not usable
+  const g = pos && openGround(pos.x, pos.y); if (!g) return false;
+  player.x = g.x; player.y = g.y; player.a = +pos.a || 0; cam.x = g.x; cam.y = g.y;
+  if (pos.hp > 0) player.hp = clamp(+pos.hp, 30, 100); if (pos.armor >= 0) player.armor = clamp(+pos.armor, 0, 100);
+  if (pos.cur >= 0 && player.owned[pos.cur]) player.cur = pos.cur;
+  if (pos.car && CT[pos.car.type]) seatIn(makeCar(pos.car.type, pos.x, pos.y, player.a, { col: String(pos.car.col) }), +pos.car.hp);
+  return true;
+}
+function seatIn(c, hp) { // the player at the wheel of c, with room around it
+  for (let i = cars.length - 1; i >= 0; i--) if (cars[i] !== c && !cars[i].mission && hyp(cars[i].x - c.x, cars[i].y - c.y) < 70) cars.splice(i, 1);
+  c.temp = false; c.parked = false; c.sleep = false; c.deployed = true; c.ai = null; c.driver = null; c.player = true; if (hp > 0) c.hp = Math.min(c.hp, hp);
+  player.inCar = c; player.hidden = true; player.seq = null; carLabel.text = c.T.name; carLabel.t = 3;
+}
 function flushSave() {
-  SAVE.t = 0; if (!started) return;
-  if (gameMode === 'story' && STORY.save) { STORY.save.money = money; STORY.store(); }
-  else if (gameMode === 'free') { // pv.free = { money, owned, ammo }: the free-roam wallet and the guns bought with it
-    const f = STORE.get('pv.free', {}) || {}; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); STORE.set('pv.free', f);
+  SAVE.t = 0; SAVE.posT = 0; if (!started) return;
+  if (gameMode === 'story' && STORY.save) { STORY.save.pos = posSnap(); STORY.persist(); }
+  else if (gameMode === 'free') { // pv.free: the free-roam wallet, the guns bought with it, and the place
+    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); STORE.set('pv.free', f);
+  } else return;
+  STORE.set('pv.last', gameMode); askPersist();
+}
+// once per device, on the first save: ask the browser not to evict the save when space runs low
+function askPersist() {
+  if (STORE.get('pv.persist', 0)) return; STORE.set('pv.persist', 1);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
+}
+// which mode Continue resumes: the last one played that has a save, or null
+function savedMode() {
+  const f = STORE.save('pv.free'), st = STORE.save('pv.story'), has = { free: !!f && typeof f.money === 'number', story: !!st && (Array.isArray(st.done) && st.done.some(Boolean) || !!st.pos) };
+  const l = STORE.get('pv.last', 'free'); return has[l] ? l : has.free ? 'free' : has.story ? 'story' : null;
+}
+
+// ---------- session checkpoints ----------
+// every CHECK.every s of active play, and when a mission is passed: save and say so, without stopping the game
+const CHECK = { every: 150, t: 0, earned: 0, last: 0, chase: false };
+function checkReset() { CHECK.chase = false; CHECK.t = 0; CHECK.earned = 0; CHECK.last = money; }
+function checkTick(dt) {
+  if (money > CHECK.last) CHECK.earned += money - CHECK.last; CHECK.last = money;
+  if (SAFE.t > 0) SAFE.t -= dt; else if (wanted === 0 && !player.dead && !player.seq && player.sinceHurt > 5) { SAFE.t = 5; const f = player.inCar || player; SAFE.at = { x: f.x, y: f.y }; }
+  ddaTick(dt); eventTick(dt);
+  if (wanted > 0 && !CHECK.chase) flushSave(); // a police chase can be lost: save as it starts
+  CHECK.chase = wanted > 0; POL.peak = wanted > 0 ? Math.max(POL.peak || 0, wanted) : 0;
+  if (gameMode === 'daily') { dailyTick(dt); return; }
+  if (player.dead || STORY.cut) return;
+  CHECK.t += dt; if (CHECK.t >= CHECK.every) checkpoint();
+}
+function checkpoint() {
+  if (money > CHECK.last) CHECK.earned += money - CHECK.last;
+  notify(`Checkpoint \u2014 $${CHECK.earned.toLocaleString('en-US')} earned.`);
+  PROG.dda.deaths = 0; award(30, 3); PROG.rolls++; const b = rollBonus(PROG.seed, PROG.rolls); if (b) giveBonus(b);
+  progStore(); flushSave(); checkReset();
+}
+
+// ---------- progress: rank, district control, car collection, unlocks ----------
+// pv.prog. A job is a passed mission, a cleared crew, a lost chase of 2+ stars, or a finished mystery call.
+const PROG = (() => {
+  const d = { v: SAVE_V, xp: 0, jobs: 0, control: [0, 0, 0, 0], cars: {}, seed: 0, rolls: 0, mystery: false, dda: { deaths: 0, aggr: 1, regen: 1, t3: 0, log: [] } };
+  const s = STORE.save('pv.prog') || {}, p = Object.assign({}, d, s); p.dda = Object.assign({}, d.dda, s.dda); if (!Array.isArray(p.control) || p.control.length !== 4) p.control = d.control;
+  if (!p.seed) p.seed = ((Date.now() ^ (performance.now() * 1000)) >>> 0) || 1; // one per save: rolls repeat for this save and nobody can guess them
+  return p;
+})();
+function progStore() { STORE.set('pv.prog', PROG); }
+const UNLOCKS = [[0, 'sedan'], [1, 'hatch'], [2, 'pickup'], [4, 'muscle'], [6, 'suv'], [9, 'sport'], [12, 'taxi'], [16, 'van'], [20, 'police'], [26, 'swat']]; // jobs needed, car
+const AREAS = ['Downtown', 'Uptown', 'Suburbs', 'Coast'];
+function carName(t) { const n = CT[t].name; return /^(SUV|SWAT)/.test(n) ? n : n.toLowerCase(); }
+function rankOf(xp) { let r = 1, need = 150, base = 0; while (xp >= base + need) { base += need; r++; need += 100; } return { r, left: base + need - xp, k: (xp - base) / need }; }
+function isUnlocked(t) { const u = UNLOCKS.find(q => q[1] === t); return !!u && PROG.jobs >= u[0]; }
+function nextUnlock() { const u = UNLOCKS.find(q => q[0] > PROG.jobs); if (!u) return null; const n = u[0] - PROG.jobs; return { text: `${n} more job${n > 1 ? 's' : ''} to unlock the ${carName(u[1])}`, k: PROG.jobs / u[0] }; }
+function award(xp, ctl) {
+  const a = rankOf(PROG.xp).r; PROG.xp += xp; const b = rankOf(PROG.xp).r, f = player.inCar || player, d = coastal(f.x) ? 3 : distAt(f.x, f.y);
+  PROG.control[d] = Math.min(100, PROG.control[d] + ctl);
+  if (b > a) { money += 50 * b; notify(`Rank ${b} \u00b7 +$${50 * b}`); }
+}
+function jobDone(name, xp) {
+  if (name) notify(name); PROG.jobs++; award(xp || 100, 10);
+  for (const u of UNLOCKS) if (u[0] === PROG.jobs) notify(`Unlocked: ${CT[u[1]].name} \u00b7 call it from the pause menu`);
+  progStore(); saveSoon();
+}
+function gotCar(t) { if (PROG.cars[t]) return; PROG.cars[t] = 1; award(40, 4); notify(`New car: ${CT[t].name} (${Object.keys(PROG.cars).length}/${Object.keys(CT).length})`); progStore(); saveSoon(); }
+// parks a car of this type on clear ground close to the player
+function parkNear(type) {
+  const f = player.inCar || player;
+  for (let r = 80; r <= 240; r += 20) for (let k = 0; k < 16; k++) {
+    const x = f.x + Math.cos(k * TAU / 16) * r, y = f.y + Math.sin(k * TAU / 16) * r, w = worldPush(x, y, 30);
+    if (hyp(w[0], w[1]) > 0.5 || !los(f.x, f.y, x, y) || cars.some(c => hyp(c.x - x, c.y - y) < 66)) continue;
+    const c = makeCar(type, x, y, Math.abs(x - XS[nearIdx(XS, x)]) < Math.abs(y - YS[nearIdx(YS, y)]) ? PI / 2 : 0, { parked: true }); c.temp = false; return c;
+  }
+  return null;
+}
+function deliverCar(type) { // from the collection grid
+  if (!isUnlocked(type) || wanted > 0 || player.seq || player.dead) return false;
+  if (!parkNear(type)) return false; notify(`Your ${carName(type)} is parked nearby`); return true;
+}
+// the one thing to aim for next, and how close it is: a mission objective, a chapter, or an unlock
+function nextGoal() {
+  if (started && gameMode === 'daily') return dailyGoal();
+  const story = started ? gameMode === 'story' : savedMode() === 'story';
+  if (story) {
+    const sv = started ? STORY.save : STORE.save('pv.story') || {}, done = MISSIONS.filter((m, i) => sv.done && sv.done[i]).length;
+    const at = started ? STORY.M && { idx: STORY.M.idx, step: Math.max(0, STORY.M.i) } : sv.cur, m = at && MISSIONS[at.idx];
+    if (m && m.steps[at.step]) return { text: started && STORY.objective() || m.steps[at.step].text || m.title, k: at.step / m.steps.length };
+    const n = MISSIONS.findIndex((q, i) => !(sv.done && sv.done[i])); if (n >= 0) return { text: `Chapter ${n + 1}, ${MISSIONS[n].title}`, k: done / MISSIONS.length };
+  }
+  const u = nextUnlock(); if (u) return u;
+  const r = rankOf(PROG.xp); return { text: `${r.left} XP to rank ${r.r + 1}`, k: r.k };
+}
+
+// ---------- checkpoint bonus ----------
+// One checkpoint in four pays a bonus. The roll depends only on the save's seed and the checkpoint's number.
+const BONUS = { chance: 0.25, table: [[0.45, 'cash'], [0.25, 'ammo'], [0.15, 'car'], [0.15, 'mystery']], cash: [100, 150, 200, 250, 300, 400], cars: ['sport', 'muscle', 'suv'] };
+function rollBonus(seed, n) {
+  const r = mulberry32((seed ^ Math.imul(n, 0x9E3779B1)) >>> 0); if (r() >= BONUS.chance) return null;
+  let q = r(), kind = 'cash'; for (const [w, k] of BONUS.table) { if (q < w) { kind = k; break; } q -= w; }
+  const of = a => a[Math.floor(r() * a.length)];
+  return kind === 'cash' ? { kind, n: of(BONUS.cash) } : kind === 'ammo' ? { kind, n: 2 } : kind === 'car' ? { kind, type: of(BONUS.cars) } : { kind };
+}
+function giveBonus(b) {
+  const cash = n => { money += n; notify(`Bonus: $${n}`); };
+  if (b.kind === 'cash') cash(b.n);
+  else if (b.kind === 'ammo') { const k = player.cur >= 0 ? player.cur : player.owned.indexOf(true); if (k < 0) { cash(150); return; } const a = player.ammo[k], w = WEAP[k]; a.res = Math.min(Math.max(a.res, w.res), a.res + w.mag * b.n); notify(`Bonus: ammo for the ${w.name}`); }
+  else if (b.kind === 'car') { if (parkNear(b.type)) notify(`Bonus: a ${carName(b.type)} is parked nearby`); else cash(200); }
+  else { PROG.mystery = true; notify('Bonus: someone will call you next time you play'); }
+}
+// the mystery call: a short, timed pick-up at the start of the next session. Missing it costs nothing.
+const EVENT = { wait: 0, p: null, t: 0 };
+function eventTick(dt) {
+  if (STORY.M || STORY.cut || player.dead || gameMode === 'daily') return;
+  if (EVENT.wait > 0) { if (wanted > 0) return; EVENT.wait -= dt; if (EVENT.wait <= 0) startEvent(); return; }
+  const p = EVENT.p; if (!p) return;
+  if (p.got) { EVENT.p = null; WAYPOINT = null; money += p.pay; notify(`Mystery call: +$${p.pay}`); jobDone(null, 120); return; }
+  EVENT.t -= dt; if (EVENT.t <= 0) { const i = pickups.indexOf(p); if (i >= 0) pickups.splice(i, 1); EVENT.p = null; WAYPOINT = null; notify('The caller hung up. Maybe next time.'); }
+}
+function startEvent() {
+  const r = mulberry32((PROG.seed ^ Math.imul(PROG.rolls + 7, 0x85EBCA6B)) >>> 0), f = player.inCar || player; PROG.mystery = false; progStore();
+  for (let k = 0; k < 40; k++) {
+    const a = r() * TAU, d = 600 + r() * 600, g = openGround(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d); if (!g) continue;
+    EVENT.p = { x: g.x, y: g.y, type: 'pkg', label: 'package', t: 0, pay: 300 + 50 * Math.floor(r() * 5) }; EVENT.t = 150; pickups.push(EVENT.p); WAYPOINT = { x: g.x, y: g.y };
+    notify('Mystery call: grab the package before the line goes dead'); return;
   }
 }
+
+// ---------- dynamic difficulty ----------
+// Three knock-outs in a row (no checkpoint between them) ease the police and speed up healing; five minutes at 3+ stars
+// makes the police a little sharper. Capped both ways, kept in the save, logged to the console, never shown to the player.
+const DDA = { deaths: 3, down: 0.12, up: 0.1, min: 0.76, max: 1.3, regenMax: 1.24, hold: 300 };
+function ddaAggr() { return gameMode === 'daily' ? 1 : PROG.dda.aggr; } // the daily run is the same for everyone
+function ddaRegen() { return gameMode === 'daily' ? 1 : PROG.dda.regen; }
+function ddaSet(why, aggr, regen) {
+  const D = PROG.dda; D.aggr = Math.round(clamp(aggr, DDA.min, DDA.max) * 100) / 100; D.regen = Math.round(clamp(regen, 1, DDA.regenMax) * 100) / 100;
+  D.log.push([new Date().toISOString().slice(0, 16), why, D.aggr, D.regen]); if (D.log.length > 40) D.log.shift();
+  console.log(`[dda] ${why}: aggression ${D.aggr}, regen ${D.regen}`); progStore();
+}
+function ddaKO() { const D = PROG.dda; if (gameMode === 'daily') return; D.t3 = 0; if (++D.deaths >= DDA.deaths) { D.deaths = 0; ddaSet('3 knock-outs', D.aggr - DDA.down, D.regen + DDA.down); } }
+function ddaTick(dt) { const D = PROG.dda; if (gameMode === 'daily' || player.dead || wanted < 3) { D.t3 = 0; return; } D.t3 += dt; if (D.t3 >= DDA.hold) { D.t3 = 0; ddaSet('5 min at 3+ stars', D.aggr + DDA.up, D.regen); } }
+
+// ---------- daily run ----------
+// One run a day that starts the same for everybody: the date seeds the start point, the parked cars, the traffic and the people.
+// The city itself never changes. Five minutes or one knock-out; the best run of the day stays on this device.
+const DAILY = { force: null, len: 300, t: 0, stars: 0, cash: 0, last: 0, over: true, day: '' };
+function dayKey() { if (DAILY.force) return DAILY.force; const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
+function daySeed(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h >>> 0; }
+function withSeed(seed, fn) { const r = Math.random; Math.random = mulberry32(seed); try { return fn(); } finally { Math.random = r; } }
+function dailyStart() {
+  let g = null; for (let k = 0; k < 20 && !g; k++) g = openGround(XS[ri(1, NX - 2)] + PO, YS[ri(1, NY - 2)] + PO);
+  g = g || SPAWN; player.x = g.x; player.y = g.y; player.a = 0; cam.x = g.x; cam.y = g.y; cam.zoom = 1.3;
+  money = 0; moneyShown = 0; player.owned[0] = true; player.ammo[0] = { mag: WEAP[0].mag, res: WEAP[0].mag * 2 }; STORY.end();
+  Object.assign(DAILY, { t: 0, stars: 0, cash: 0, last: 0, over: false, day: dayKey() });
+}
+function dailyScore() { return DAILY.stars * 1000 + DAILY.cash + Math.floor(DAILY.t) * 5; }
+function dailyBest() { const d = STORE.get('pv.daily', null); return d && d.day === dayKey() && d.best ? d.best : null; }
+function dailyTick(dt) {
+  if (DAILY.over) return; DAILY.stars = Math.max(DAILY.stars, wanted); if (money > DAILY.last) DAILY.cash += money - DAILY.last; DAILY.last = money;
+  if (!player.dead) { DAILY.t += dt; if (DAILY.t >= DAILY.len) dailyEnd(); }
+}
+function dailyCommit() {
+  if (DAILY.over) return; DAILY.over = true; const b = dailyBest(), s = dailyScore(); DAILY.isBest = !b || s > b.score;
+  if (DAILY.isBest) STORE.set('pv.daily', { v: SAVE_V, day: DAILY.day, best: { score: s, stars: DAILY.stars, cash: DAILY.cash, time: Math.floor(DAILY.t) } });
+}
+function dailyEnd() { if (gameMode !== 'daily' || DAILY.over) return; dailyCommit(); paused = true; audioPause(true); touchReset(); mouse.down = false; showUI('daily', 'daily'); }
+function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function dailyText() { return `I reached ${DAILY.stars} star${DAILY.stars === 1 ? '' : 's'} in Port Valor \u2014 beat it. Daily run ${DAILY.day}: ${dailyScore().toLocaleString('en-US')} points, $${DAILY.cash.toLocaleString('en-US')} earned, ${mmss(DAILY.t)} survived.`; }
+function dailyGoal() { const b = dailyBest(), s = dailyScore(); return b && !DAILY.over && s < b.score ? { text: `${(b.score - s).toLocaleString('en-US')} points to beat today's best`, k: s / b.score } : { text: `${mmss(DAILY.len - DAILY.t)} left on the daily run`, k: DAILY.t / DAILY.len }; }
 // read a saved free-roam loadout; anything missing or malformed falls back to unarmed
 function loadFreeLoadout(fr) {
   player.owned = WEAP.map((w, i) => !!(fr && Array.isArray(fr.owned) && fr.owned[i] === true));
@@ -551,7 +778,7 @@ function buyGun(k) {
   if (storeLocked(k)) { shopMsg('Locked: not available yet'); SND.click(); return; }
   if (money < GUN_PRICE[k]) { shopMsg('Not enough cash'); SND.click(); return; }
   money -= GUN_PRICE[k]; player.owned[k] = true; const w = WEAP[k]; player.ammo[k] = { mag: w.mag, res: w.mag };
-  selectWeapon(k); SND.cash(); shopMsg('Bought the ' + w.name); notify(`${w.name} bought · -$${GUN_PRICE[k]}`);
+  selectWeapon(k); saveSoon(); SND.cash(); shopMsg('Bought the ' + w.name); notify(`${w.name} bought · -$${GUN_PRICE[k]}`);
   if (gameMode === 'story') STORY.persist();
 }
 function buyAmmo(k) {
@@ -566,15 +793,21 @@ addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
 
 // ---------- loop ----------
-let last = performance.now(), renderedPaused = false;
+let last = performance.now(), renderedPaused = false, playT = 0;
+const againBtn = document.getElementById('again'); let againOn = false;
 function frame(now) {
+  if (SET.cap30 && now - last < 30) { requestAnimationFrame(frame); return; } // 30 fps cap: skip every other display frame
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
+  if (DESK.on) { requestAnimationFrame(frame); return; } // the teacher screen: nothing moves, draws or sounds
+  if (keysPressed.KeyR && retryReady()) { delete keysPressed.KeyR; retryNow(); }
+  const ag = retryReady(); if (ag !== againOn) { againOn = ag; againBtn.classList.toggle('on', ag); }
   perfTick(rdt);
   if (!started) { menuTick(rdt); render(); renderedPaused = false; }
   else if (!paused && (shop.open || fmap.open)) { faceCashiers(); render(); renderedPaused = false; } // the store menu and the full map pause the world
   else if (!paused) {
     timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
-    update(rdt * timeScale); render(); renderedPaused = false;
+    update(rdt * timeScale); checkTick(rdt); render(); renderedPaused = false;
+    if (!playT) { playT = now; console.log(`[start] playable ${Math.round(performance.now())} ms after page start`); }
   } else if (!renderedPaused) { render(); renderedPaused = true; }
   audioUpdate(rdt); saveTick(rdt);
   mouse.clicked = false; for (const k in keysPressed) delete keysPressed[k];

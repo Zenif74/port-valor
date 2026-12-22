@@ -1,31 +1,50 @@
 'use strict';
 // ================= CORE: settings, quality presets, canvas, math, textures, input =================
+// localStorage with an in-memory fallback: on a managed or full device a write can throw, and then the session keeps
+// its progress in STORE.mem until the page closes. STORE.warn is raised once and shown as a single in-game notice.
 const STORE = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  mem: {}, ok: true, warn: false,
+  get(k, d) { try { const v = k in this.mem ? this.mem[k] : localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) {
+    const s = JSON.stringify(v);
+    try { localStorage.setItem(k, s); delete this.mem[k]; } catch (e) { this.mem[k] = s; if (this.ok) { this.ok = false; this.warn = true; } }
+  },
+  save(k) { return migrateSave(this.get(k, null)); }, // a versioned save, lifted to the current schema (null when there is none)
 };
+// Save schema. Version 1 had no v field: pv.free { money, owned, ammo }, pv.story { done, money, ammo, owned }.
+// Version 2 adds pos (where the player was, and the car) to both, and cur (the mission step to resume) to pv.story.
+const SAVE_V = 2;
+const MIGRATE = { 1: s => Object.assign({ pos: null }, s, { v: 2 }) }; // MIGRATE[n] lifts a version n save to n + 1
+function migrateSave(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  while ((s.v || 1) < SAVE_V) s = MIGRATE[s.v || 1](s);
+  return s; // a save from a newer version is read as is; unknown fields are kept when it is written back
+}
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
 const IS_TOUCH = (navigator.maxTouchPoints || 0) > 0 && !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1 }, STORE.get('pv.settings', {}));
+const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1, discreet: false, sound: false, scheme: 'auto', cap30: false }, STORE.get('pv.settings', {}));
 function saveSettings() { STORE.set('pv.settings', SET); }
 // quality presets: low-end tablets get lower resolution, half-res ground tiles, fewer people and cheaper effects
 const PRESETS = {
   low: { name: 'Low', dpr: 1, minRS: 0.65, chunkS: 0.5, chunkMax: 12, chunkBudget: 1, ped: 0.55, car: 0.62, parts: 420, fancy: false, windows: false, voices: 18, verb: 1.3 },
+  // School mode: Low, with at most 100 particles and no reverb, for Chromebooks and tablets that must stay cool and quiet
+  school: { name: 'School mode', dpr: 1, minRS: 0.65, chunkS: 0.5, chunkMax: 12, chunkBudget: 1, ped: 0.55, car: 0.62, parts: 100, fancy: false, windows: false, voices: 18, verb: 0 },
   medium: { name: 'Medium', dpr: 1.25, minRS: 0.7, chunkS: 0.75, chunkMax: 16, chunkBudget: 2, ped: 0.8, car: 0.82, parts: 900, fancy: true, windows: false, voices: 24, verb: 2 },
   high: { name: 'High', dpr: 1.5, minRS: 0.8, chunkS: 1, chunkMax: 22, chunkBudget: 3, ped: 1, car: 1, parts: 1800, fancy: true, windows: true, voices: 32, verb: 2.6 },
 };
 // Low-end profile: iOS, touch tablets and devices reporting 4 GB or less get Low under Auto (dpr 1, half-res
 // chunks, 12 cached chunks ≈ 13 MB, fewer peds and particles). Auto never picks High there.
-const LOW_END = IS_IOS || IS_TOUCH || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
-function autoQuality() { return LOW_END ? 'low' : 'high'; }
+const LOW_END = IS_IOS || IS_TOUCH || /\bCrOS\b/.test(navigator.userAgent) || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4);
+function autoQuality() { return LOW_END ? 'school' : 'high'; }
 let qName = SET.gfx === 'auto' ? autoQuality() : SET.gfx;
+if (!PRESETS[qName]) qName = autoQuality();
 let Q = PRESETS[qName];
 let RS = 1; // adaptive render scale (auto quality only)
 const RS_MAX = 1; // adaptive resolution only ever climbs back to the preset's starting scale, never above it; quality presets only step down
 function setQuality(name) {
   qName = name; Q = PRESETS[name]; RS = 1;
   if (typeof chunkCache !== 'undefined') chunkCache.clear();
-  resize();
+  resize(); if (typeof linkVerb === 'function') linkVerb();
 }
 
 const cv = document.getElementById('c'), ctx = cv.getContext('2d', { alpha: false });
@@ -44,7 +63,8 @@ function perfTick(rdt) {
   if (PERF.t >= 0.5) { PERF.fps = PERF.n / PERF.acc; PERF.shown = Math.round(PERF.fps); PERF.acc = 0; PERF.n = 0; PERF.t = 0; }
   else return;
   if (SET.gfx !== 'auto' || !started || paused) return;
-  if (PERF.fps < 42) { PERF.slowT += 0.5; PERF.fastT = 0; } else if (PERF.fps > 57) { PERF.fastT += 0.5; PERF.slowT = 0; } else { PERF.slowT = 0; PERF.fastT = 0; }
+  const cap = SET.cap30 ? 0.5 : 1; // with the 30 fps cap on, slow means slow for 30
+  if (PERF.fps < 42 * cap) { PERF.slowT += 0.5; PERF.fastT = 0; } else if (PERF.fps > 57 * cap) { PERF.fastT += 0.5; PERF.slowT = 0; } else { PERF.slowT = 0; PERF.fastT = 0; }
   if (PERF.slowT >= 2) {
     PERF.slowT = 0;
     if (RS > Q.minRS + 0.01) { RS = Math.max(Q.minRS, RS - 0.12); resize(); }

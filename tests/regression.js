@@ -134,7 +134,7 @@ async function flow(n, name, fn) {
   // 7. Pause -> Settings -> volume sliders change every bus
   await flow(7, 'settings volume sliders drive the buses', async p => {
     await clickNav(p, 'free'); await wait(p, 800);
-    await p.keyboard.press('Escape'); await wait(p, 300); await clickNav(p, 'settings');
+    await p.keyboard.press('KeyP'); await wait(p, 300); await clickNav(p, 'settings'); // P pauses; Esc became the teacher screen in the classroom pass
     const set = async (k, v) => p.evaluate(([k, v]) => { const el = document.getElementById('s-' + k); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, [k, v]);
     await set('master', 0.5); await set('sfx', 0.3); await set('music', 0.2); await set('amb', 0.4);
     await p.click('#nav button[data-k="resume"]'); await wait(p, 900);

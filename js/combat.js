@@ -9,7 +9,7 @@ const WEAP = [
 // player.cur === -1 means bare fists: no ammo, short melee swing
 const FISTS = { name: 'Fists', short: 'FISTS', dmg: 14, rate: 0.35, auto: true, mag: 0, res: 0, spread: 0.02, range: 25, pellets: 1, reload: 0, len: 6, recoil: 0, melee: true };
 function curW() { return player.cur < 0 ? FISTS : WEAP[player.cur]; }
-const cars = [], peds = [], pickups = [], parts = [], tracers = [], floats = [], pools = [], skids = [], scorch = [];
+const cars = [], peds = [], pickups = [], parts = [], tracers = [], floats = [], skids = [], scorch = [];
 let activeCars = [], pedsAll = [];
 let wanted = 0, heat = 0, seenT = 0, lastKnown = { x: 0, y: 0 }, starPulse = 0, dispatchT = 0, gameTime = 0;
 let heli = null, heliT = 0;
@@ -30,21 +30,34 @@ const POL = { fired: false, blockT: 0 }; // fired: the player shot while wanted,
 function copsShoot() { return wanted >= POLICE.shootAt || POL.fired; }
 
 // ---------- effects ----------
-function addP(o) { if (parts.length < Q.parts) parts.push(o); }
-function addSkid(x1, y1, x2, y2) { if (hyp(x2 - x1, y2 - y1) > 40) return; skids.push({ x1, y1, x2, y2, a: 0.55 }); if (skids.length > 900) skids.shift(); }
-function addPool(x, y) { pools.push({ x, y, r: 2, max: rand(13, 22), sx: rand(0.8, 1.25), rot: rand(0, TAU) }); if (pools.length > 140) pools.shift(); }
-function bleed(x, y, dx, dy, n) {
-  for (let i = 0; i < n; i++) addP({ t: 'blood', x, y, vx: dx * rand(40, 160) + rand(-40, 40), vy: dy * rand(40, 160) + rand(-40, 40), life: rand(0.25, 0.5), max: 0.5, s: rand(0.8, 1.8) });
-  pools.push({ x: x + dx * rand(6, 16), y: y + dy * rand(6, 16), r: rand(2, 4), max: rand(3, 6), sx: rand(0.6, 1.6), rot: rand(0, TAU) }); if (pools.length > 140) pools.shift();
+// Particles and tracers are pooled: expired objects go to a free list and are refilled, so a gunfight allocates nothing per shot.
+// Every field is written on reuse, so nothing leaks from an object's last life.
+const partPool = [], tracerPool = [];
+function addP(t, x, y, vx, vy, life, max, s = 0, g = 0, c = 0, a = 0, r = 0) {
+  if (parts.length >= Q.parts) return;
+  const p = partPool.pop() || {};
+  p.t = t; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.life = life; p.max = max; p.s = s; p.g = g; p.c = c; p.a = a; p.r = r;
+  parts.push(p);
 }
-function sparks(x, y, dx, dy, n) { for (let i = 0; i < n; i++) addP({ t: 'spark', x, y, vx: -dx * rand(60, 220) + rand(-120, 120), vy: -dy * rand(60, 220) + rand(-120, 120), life: rand(0.1, 0.3), max: 0.3 }); addP({ t: 'dust', x, y, vx: -dx * 20, vy: -dy * 20, life: 0.5, max: 0.5, s: 3 }); }
+function addTracer(x1, y1, x2, y2, mine) {
+  const t = tracerPool.pop() || {};
+  t.x1 = x1; t.y1 = y1; t.x2 = x2; t.y2 = y2; t.life = 0.06; t.p = mine; tracers.push(t);
+}
+function addSkid(x1, y1, x2, y2) { if (hyp(x2 - x1, y2 - y1) > 40) return; skids.push({ x1, y1, x2, y2, a: 0.55 }); if (skids.length > 900) skids.shift(); }
+// No gore (classroom pass): a hit puffs dust and a star or two, a knock-out throws a small ring of stars. Nothing stays on the ground.
+function puff(x, y, dx, dy, n) {
+  for (let i = 0; i < n; i++) addP('dust', x, y, dx * rand(30, 110) + rand(-40, 40), dy * rand(30, 110) + rand(-40, 40), rand(0.25, 0.5), 0.5, rand(1.2, 2.4));
+  addP('star', x, y, dx * 50 + rand(-60, 60), dy * 50 + rand(-60, 60), 0.5, 0.5, rand(2.5, 3.5), 0, 0, 0, rand(0, TAU));
+}
+function koStars(x, y) { for (let k = 0; k < 5; k++) { const a = k * TAU / 5 + rand(-0.2, 0.2); addP('star', x, y, Math.cos(a) * 60, Math.sin(a) * 60, rand(0.9, 1.2), 1.2, rand(3, 4), 0, 0, 0, rand(0, TAU)); } }
+function sparks(x, y, dx, dy, n) { for (let i = 0; i < n; i++) addP('spark', x, y, -dx * rand(60, 220) + rand(-120, 120), -dy * rand(60, 220) + rand(-120, 120), rand(0.1, 0.3), 0.3); addP('dust', x, y, -dx * 20, -dy * 20, 0.5, 0.5, 3); }
 function floatText(x, y, text, col) { floats.push({ x, y, text, col: col || '#7ee07e', life: 1.4 }); }
 function explode(x, y, src) {
   SND.boom(x, y); camKick(20 * vol(x, y));
-  addP({ t: 'flash', x, y, vx: 0, vy: 0, life: 0.25, max: 0.25, s: 90, a: 0 });
-  for (let i = 0; i < 30; i++) addP({ t: 'fire', x: x + rand(-15, 15), y: y + rand(-15, 15), vx: rand(-160, 160), vy: rand(-160, 160), life: rand(0.4, 1.0), max: 1, s: rand(8, 18) });
-  for (let i = 0; i < 24; i++) addP({ t: 'smoke', x: x + rand(-20, 20), y: y + rand(-20, 20), vx: rand(-60, 60), vy: rand(-60, 60), life: rand(1.5, 3), max: 3, s: rand(10, 18), g: 14, c: 40 });
-  for (let i = 0; i < 16; i++) addP({ t: 'debris', x, y, vx: rand(-300, 300), vy: rand(-300, 300), life: rand(0.6, 1.2), max: 1.2, s: rand(2, 4), r: rand(0, TAU) });
+  addP('flash', x, y, 0, 0, 0.25, 0.25, 90, 0, 0, 0);
+  for (let i = 0; i < 30; i++) addP('fire', x + rand(-15, 15), y + rand(-15, 15), rand(-160, 160), rand(-160, 160), rand(0.4, 1.0), 1, rand(8, 18));
+  for (let i = 0; i < 24; i++) addP('smoke', x + rand(-20, 20), y + rand(-20, 20), rand(-60, 60), rand(-60, 60), rand(1.5, 3), 3, rand(10, 18), 14, 40);
+  for (let i = 0; i < 16; i++) addP('debris', x, y, rand(-300, 300), rand(-300, 300), rand(0.6, 1.2), 1.2, rand(2, 4), 0, 0, 0, rand(0, TAU));
   scorch.push({ x, y, r: rand(40, 55) }); if (scorch.length > 40) scorch.shift();
   for (const p of pedsAll) {
     if (p.dead || p.npc) continue; const d = hyp(p.x - x, p.y - y); if (d > 150) continue;
@@ -78,7 +91,7 @@ function bail(c) {
 }
 function updateCarFx(c, dt) {
   if (c.burning) {
-    c.burnT -= dt; if (Math.random() < 0.6) { const p = l2w(c, c.l * 0.3, rand(-5, 5)); addP({ t: 'fire', x: p.x, y: p.y, vx: rand(-20, 20), vy: rand(-20, 20), life: rand(0.3, 0.6), max: 0.6, s: rand(5, 9) }); }
+    c.burnT -= dt; if (Math.random() < 0.6) { const p = l2w(c, c.l * 0.3, rand(-5, 5)); addP('fire', p.x, p.y, rand(-20, 20), rand(-20, 20), rand(0.3, 0.6), 0.6, rand(5, 9)); }
     if (c.burnT <= 0) {
       c.burning = false; c.wreck = true; c.fireT = 9; c.siren = false;
       if (c.driver) { if (c.lastHit === player) crime(c.driver.isCop ? 'copkill' : 'kill'); c.driver = null; c.crew = []; }
@@ -86,9 +99,9 @@ function updateCarFx(c, dt) {
       if (c.player) { playerDamage(400); }
     }
   } else if (!c.wreck && c.hp < c.T.hp * 0.35) {
-    c.smokeT -= dt; if (c.smokeT <= 0) { c.smokeT = c.hp < c.T.hp * 0.15 ? 0.05 : 0.14; const p = l2w(c, c.l * 0.32, 0); addP({ t: 'smoke', x: p.x, y: p.y, vx: rand(-15, 15), vy: rand(-15, 15), life: 1.4, max: 1.4, s: 4, g: 14, c: c.hp < c.T.hp * 0.15 ? 50 : 140 }); }
+    c.smokeT -= dt; if (c.smokeT <= 0) { c.smokeT = c.hp < c.T.hp * 0.15 ? 0.05 : 0.14; const p = l2w(c, c.l * 0.32, 0); addP('smoke', p.x, p.y, rand(-15, 15), rand(-15, 15), 1.4, 1.4, 4, 14, c.hp < c.T.hp * 0.15 ? 50 : 140); }
   }
-  if (c.wreck && c.fireT > 0) { c.fireT -= dt; if (Math.random() < 0.5) addP({ t: 'fire', x: c.x + rand(-10, 10), y: c.y + rand(-6, 6), vx: rand(-15, 15), vy: rand(-15, 15), life: 0.5, max: 0.5, s: rand(4, 8) }); if (Math.random() < 0.2) addP({ t: 'smoke', x: c.x, y: c.y, vx: rand(-20, 20), vy: rand(-20, 20), life: 2, max: 2, s: 6, g: 12, c: 30 }); }
+  if (c.wreck && c.fireT > 0) { c.fireT -= dt; if (Math.random() < 0.5) addP('fire', c.x + rand(-10, 10), c.y + rand(-6, 6), rand(-15, 15), rand(-15, 15), 0.5, 0.5, rand(4, 8)); if (Math.random() < 0.2) addP('smoke', c.x, c.y, rand(-20, 20), rand(-20, 20), 2, 2, 6, 12, 30); }
 }
 
 // ---------- shooting ----------
@@ -116,7 +129,7 @@ function fireRay(ox, oy, ang, range, dmg, shooter) {
   }
   if (fromPlayer && heli && !heli.dead) { const t = rayCircle(ox, oy, dx, dy, heli.x, heli.y, 36); if (t >= 0 && t < range) { best = Math.min(best, t); hit = heli; ht = 4; } }
   const ex = ox + dx * best, ey = oy + dy * best;
-  tracers.push({ x1: ox, y1: oy, x2: ex, y2: ey, life: 0.06, p: fromPlayer });
+  addTracer(ox, oy, ex, ey, fromPlayer);
   if (!fromPlayer && ht !== 2 && !player.inCar) { // near-miss whiz when a bullet passes close to the player
     const t = clamp((player.x - ox) * dx + (player.y - oy) * dy, 0, best), mx = ox + dx * t, my = oy + dy * t;
     if (hyp(player.x - mx, player.y - my) < 34 && t > 60) SND.whiz(mx, my);
@@ -144,7 +157,7 @@ function meleeHit(src) {
   if (!best) { SND.whoosh(src.x, src.y); return null; }
   const ux = (best.x - src.x) / (bd || 1), uy = (best.y - src.y) / (bd || 1);
   SND.punch(best.x, best.y); camKick(2.5);
-  addP({ t: 'impact', x: best.x - ux * 4, y: best.y - uy * 4, vx: 0, vy: 0, life: 0.2, max: 0.2, s: 8 });
+  addP('impact', best.x - ux * 4, best.y - uy * 4, 0, 0, 0.2, 0.2, 8);
   best.x += ux * 5; best.y += uy * 5; best.flinch = 0.2;
   if (best.npc) { best.a = Math.atan2(-uy, -ux); return best; } // mission contacts react but cannot be beaten (guns cannot hurt them either)
   const wasCop = best.isCop;
@@ -154,8 +167,8 @@ function meleeHit(src) {
   return best;
 }
 function hurtPed(p, dmg, dx, dy, by) {
-  if (p === player) { playerDamage(dmg); bleed(p.x, p.y, dx, dy, 3); return; }
-  p.hp -= dmg; bleed(p.x, p.y, dx, dy, 6); p.flinch = 0.18;
+  if (p === player) { playerDamage(dmg); puff(p.x, p.y, dx, dy, 3); return; }
+  p.hp -= dmg; puff(p.x, p.y, dx, dy, 6); p.flinch = 0.18;
   if (p.hp <= 0) killPed(p, by, dx, dy, 150);
   else if (p.gang) { p.aggro = true; if (by) { p.lx = by.x; p.ly = by.y; } }
   else if (!p.isCop) startFlee(p, by.x, by.y);
@@ -198,11 +211,11 @@ function updateWanted(dt) {
   if (wanted === 0) return;
   seenT += dt;
   const need = POLICE.lose[wanted];
-  if (seenT > need) { clearWanted(); notify('Lost the cops'); return; }
+  if (seenT > need) { const pk = POL.peak; clearWanted(); notify('Lost the cops'); if (pk >= 2) jobDone('Got away clean'); return; }
   // dispatch
   dispatchT -= dt;
   if (dispatchT <= 0) {
-    dispatchT = POLICE.dispatchEvery;
+    dispatchT = POLICE.dispatchEvery / ddaAggr();
     const want = POLICE.units[wanted]; let n = 0;
     for (const c of cars) if (c.ai && c.ai.mode === 'pursuit' && c.driver && !c.wreck) n++;
     let foot = 0; for (const p of peds) if (p.isCop && !p.dead && p.state === 'cop') foot++;
@@ -249,9 +262,9 @@ function deployCops(c) {
 }
 function copShoot(p, tx, ty) {
   const ox = p.x + Math.cos(p.a) * 14, oy = p.y + Math.sin(p.a) * 14;
-  const spread = Math.max(0.05, 0.17 - wanted * 0.018);
+  const spread = Math.max(0.05, 0.17 - wanted * 0.018) / ddaAggr();
   fireRay(ox, oy, Math.atan2(ty - oy, tx - ox) + (Math.random() - 0.5) * 2 * spread, 750, p.swat ? 9 : 7, p);
-  addP({ t: 'flash', x: ox, y: oy, vx: 0, vy: 0, life: 0.05, max: 0.05, s: 9, a: p.a });
+  addP('flash', ox, oy, 0, 0, 0.05, 0.05, 9, 0, 0, p.a);
   SND.copShot(ox, oy);
 }
 function copAI(p, dt) {
@@ -283,7 +296,7 @@ function copAI(p, dt) {
     if (p.cool <= 0 && Math.abs(wrapA(Math.atan2(dy, dx) - p.a)) < 0.3) {
       copShoot(p, tx, ty);
       if (p.swat) { p.burst = (p.burst || 0) + 1; p.cool = p.burst >= 3 ? rand(0.8, 1.3) : 0.11; if (p.burst >= 3) p.burst = 0; }
-      else p.cool = rand(0.7, 1.3) / (1 + wanted * 0.15);
+      else p.cool = rand(0.7, 1.3) / ((1 + wanted * 0.15) * ddaAggr());
     }
   } else {
     const lx = lastKnown.x - p.x, ly = lastKnown.y - p.y, dd = hyp(lx, ly);
@@ -331,7 +344,7 @@ function updateHeli(dt) {
   const f = player.inCar || player;
   if (h.dead) {
     h.fall += dt; h.a += dt * 6; h.x += h.vx * dt; h.y += h.vy * dt;
-    if (Math.random() < 0.8) addP({ t: 'smoke', x: h.x, y: h.y, vx: rand(-20, 20), vy: rand(-20, 20), life: 1.5, max: 1.5, s: 7, g: 12, c: 30 });
+    if (Math.random() < 0.8) addP('smoke', h.x, h.y, rand(-20, 20), rand(-20, 20), 1.5, 1.5, 7, 12, 30);
     if (h.fall > 2.2) { explode(h.x, h.y, player); heli = null; heliT = 30; }
     return;
   }
@@ -374,28 +387,26 @@ function drawHeli(cx, cy) {
 
 // ---------- particles & decals ----------
 function updateFx(dt) {
-  for (let i = parts.length - 1; i >= 0; i--) {
+  let w = 0; // live particles are packed to the front in place, keeping their draw order
+  for (let i = 0; i < parts.length; i++) {
     const p = parts[i]; p.life -= dt;
-    if (p.life <= 0) { if (p.t === 'blood' && Math.random() < 0.3) { pools.push({ x: p.x, y: p.y, r: 1.5, max: 2, sx: 1, rot: 0 }); if (pools.length > 140) pools.shift(); } parts.splice(i, 1); continue; }
+    if (p.life <= 0) { partPool.push(p); continue; }
+    parts[w++] = p;
     p.x += p.vx * dt; p.y += p.vy * dt;
     const f = p.t === 'smoke' ? 0.98 : p.t === 'shell' ? 0.9 : 0.92; p.vx *= Math.pow(f, dt * 60); p.vy *= Math.pow(f, dt * 60);
     if (p.t === 'smoke' || p.t === 'fire') p.s += (p.g || 10) * dt;
-    if (p.t === 'shell' || p.t === 'debris') p.r += dt * 14 * (hyp(p.vx, p.vy) / 100);
+    if (p.t === 'shell' || p.t === 'debris' || p.t === 'star') p.r += dt * 14 * (hyp(p.vx, p.vy) / 100);
   }
-  for (let i = tracers.length - 1; i >= 0; i--) { tracers[i].life -= dt; if (tracers[i].life <= 0) tracers.splice(i, 1); }
+  parts.length = w; w = 0;
+  for (let i = 0; i < tracers.length; i++) { const t = tracers[i]; t.life -= dt; if (t.life <= 0) tracerPool.push(t); else tracers[w++] = t; }
+  tracers.length = w;
   for (let i = floats.length - 1; i >= 0; i--) { floats[i].life -= dt; floats[i].y -= 30 * dt; if (floats[i].life <= 0) floats.splice(i, 1); }
-  for (const b of pools) if (b.r < b.max) b.r += dt * 5;
   for (const s of skids) s.a = Math.max(0.12, s.a - dt * 0.004);
 }
 function drawDecals(vx0, vy0, vx1, vy1) {
   ctx.lineCap = 'round'; ctx.lineWidth = 3.5;
   for (const s of skids) { if (s.x1 < vx0 - 10 || s.x1 > vx1 + 10 || s.y1 < vy0 - 10 || s.y1 > vy1 + 10) continue; ctx.strokeStyle = `rgba(15,15,15,${s.a})`; line(ctx, s.x1, s.y1, s.x2, s.y2); }
   for (const s of scorch) { if (s.x < vx0 - 60 || s.x > vx1 + 60 || s.y < vy0 - 60 || s.y > vy1 + 60) continue; ctx.drawImage(SPR.scorch, s.x - s.r, s.y - s.r, s.r * 2, s.r * 2); }
-  for (const b of pools) {
-    if (b.x < vx0 - 30 || b.x > vx1 + 30 || b.y < vy0 - 30 || b.y > vy1 + 30) continue;
-    ctx.fillStyle = '#5e0606'; ell(ctx, b.x, b.y, b.r * b.sx, b.r, b.rot); ctx.fill();
-    if (b.r > 5) { ctx.fillStyle = 'rgba(150,20,20,.5)'; ell(ctx, b.x - b.r * 0.2, b.y - b.r * 0.2, b.r * b.sx * 0.5, b.r * 0.45, b.rot); ctx.fill(); }
-  }
 }
 function drawParts() {
   for (const t of tracers) {
@@ -405,7 +416,7 @@ function drawParts() {
     const k = clamp(p.life / p.max, 0, 1);
     switch (p.t) {
       case 'smoke': ctx.fillStyle = `rgba(${p.c},${p.c},${p.c},${0.35 * k})`; circ(ctx, p.x, p.y, p.s); ctx.fill(); break;
-      case 'blood': ctx.fillStyle = '#8a0a0a'; circ(ctx, p.x, p.y, p.s); ctx.fill(); break;
+      case 'star': ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.globalAlpha = Math.min(1, k * 2); ctx.fillStyle = '#ffe58a'; starPath(ctx, 0, 0, p.s); ctx.fill(); ctx.restore(); break;
       case 'shell': ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = '#d9a73a'; ctx.fillRect(-1.6, -0.7, 3.2, 1.4); ctx.restore(); break;
       case 'debris': ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = '#2a2622'; ctx.fillRect(-p.s, -p.s / 2, p.s * 2, p.s); ctx.restore(); break;
       case 'dust': ctx.fillStyle = `rgba(190,180,160,${0.5 * k})`; circ(ctx, p.x, p.y, p.s * (2 - k)); ctx.fill(); break;
