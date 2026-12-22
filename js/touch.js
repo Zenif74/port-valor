@@ -10,6 +10,7 @@ function touchOn() {
 }
 function stickR() { return clamp(Math.min(VW, VH) * 0.1, 48, 72); }
 function mmR() { return Math.min(VW, VH) < 700 ? 74 : 98; }
+function deskRect() { const r = pauseRect(); return { x: r.x, y: r.y + r.h + 10, w: r.w, h: r.h }; } // the notes button, under II
 function pauseRect() { const R = mmR(); return { x: 22 + R * 2 + 26, y: 22, w: 46, h: 46 }; }
 function touchButtons() {
   const L = [], R = stickR(), bx = VW - 70, by = VH - R * 2 - 130;
@@ -48,6 +49,7 @@ function touchStart(e) {
     if (onMinimap(x, y)) { openMap(); continue; }
     const sp = shopPromptRect; if (sp && x > sp.x && x < sp.x + sp.w && y > sp.y && y < sp.y + sp.h) { const s = nearStore(); if (s) { openShop(s); continue; } }
     const pr = pauseRect(); if (x > pr.x - 8 && x < pr.x + pr.w + 8 && y > pr.y - 8 && y < pr.y + pr.h + 8) { openPause(); continue; }
+    const dr = deskRect(); if (x > dr.x - 5 && x < dr.x + dr.w + 8 && y > dr.y - 2 && y < dr.y + dr.h + 8) { deskOn(); continue; }
     const r = hudWeapRect; if (!player.dead && x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) { openWheel(false); continue; }
     const b = TC.list.find(q => hyp(x - q.x, y - q.y) < q.r + 12);
     if (b) { TC.held[t.identifier] = b; if (b.key) keysPressed[b.key] = true; if (b.hold) keys[b.hold] = true; b.down = true; continue; }

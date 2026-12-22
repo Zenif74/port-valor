@@ -26,7 +26,7 @@ async function open(o = {}) {
   if (o.init) await ctx.addInitScript(o.init);
   // offline: fail every request that is not to the game server (Google Fonts), so startup timing measures the game, not the network
   if (o.offline) await ctx.route(u => !u.href.startsWith(BASE), r => r.abort());
-  const p = await ctx.newPage(); const errs = [], logs = [];
+  const p = await ctx.newPage(); p.setDefaultTimeout(o.timeout || 15000); const errs = [], logs = [];
   p.on('pageerror', e => errs.push(String(e)));
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); logs.push(m.text()); });
   await p.goto(BASE + (o.q || ''));
@@ -71,7 +71,9 @@ function suite(name) {
     // run one group on its own fresh page; an exception or a page error counts as a failure of that group
     async page(group, o, fn) {
       const h = await open(Object.assign({ init: CLEAN, wait: 300 }, o));
-      try { await fn(h.p, h); } catch (e) { T.ok(group + ' (threw)', false, String(e).slice(0, 400)); }
+      let tm; const limit = new Promise((_, no) => { tm = setTimeout(() => no(new Error('group took over 60 s')), o.limit || 60000); });
+      try { await Promise.race([fn(h.p, h), limit]); } catch (e) { T.ok(group + ' (threw)', false, String(e).slice(0, 400)); }
+      clearTimeout(tm);
       const errs = h.errs.filter(e => !/ERR_FAILED|ERR_INTERNET|Failed to load resource/.test(e));
       if (errs.length) T.ok(group + ' (page errors)', false, errs.slice(0, 3));
       await h.b.close();

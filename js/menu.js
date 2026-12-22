@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id);
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function navItems() {
+  if (UI.ctx === 'resume') return [['continue', 'Continue'], ['newgame', 'New game']];
   if (UI.ctx === 'title') return [['story', 'Story'], ['free', 'Free roam'], ['settings', 'Settings'], ['help', 'How to play']];
   const L = [['resume', 'Resume']];
   if (STORY.M) L.push(['restart', 'Restart mission']);
@@ -13,15 +14,23 @@ function navItems() {
 }
 function renderNav() {
   $('nav').innerHTML = navItems().map(([k, t]) => `<button data-k="${k}" class="${UI.panel === k ? 'sel' : ''}">${t}</button>`).join('');
-  $('ui').classList.toggle('pause', UI.ctx === 'pause');
+  $('ui').classList.toggle('pause', UI.ctx === 'pause'); $('ui').classList.toggle('resume', UI.ctx === 'resume');
   $('logo').innerHTML = UI.ctx === 'pause' ? 'PAUSED' : 'PORT <span>VALOR</span>';
-  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : 'Downtown · Uptown · Suburbs · Coast';
+  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : UI.ctx === 'resume' ? resumeLine() : 'Downtown · Uptown · Suburbs · Coast';
 }
 function setPanel(k) {
   UI.panel = k; UI.confirm = false; const P = $('panel');
   if (!k) { P.classList.remove('on'); P.innerHTML = ''; renderNav(); return; }
-  P.innerHTML = k === 'story' ? storyPanel() : k === 'settings' ? settingsPanel() : helpPanel();
+  P.innerHTML = k === 'free' ? freePanel() : k === 'story' ? storyPanel() : k === 'settings' ? settingsPanel() : helpPanel();
   P.classList.add('on'); renderNav();
+}
+function resumeLine() { // what Continue goes back to
+  const m = savedMode(), s = STORE.save(m === 'story' ? 'pv.story' : 'pv.free') || {}, at = s.pos && openGround(s.pos.x, s.pos.y);
+  return `${m === 'story' ? 'Story' : 'Free roam'} · $${(s.money || 0).toLocaleString('en-US')}${at ? ' · ' + areaName(at.x, at.y) : ''}`;
+}
+function freePanel() {
+  const f = STORE.save('pv.free') || {};
+  return `<h2>Free roam</h2><p class="sub">You have a saved wallet with $${(f.money || 0).toLocaleString('en-US')}.</p><button class="big" data-k="freekeep">Keep my cash and guns<small>Start downtown with what you have</small></button><button class="big alt" data-k="freefresh">Start from zero<small>$250 and bare hands. The saved wallet is replaced.</small></button>`;
 }
 function storyPanel() {
   const sv = STORY.load(), done = MISSIONS.filter((m, i) => sv.done[i]).length, n = STORY.next();
@@ -47,6 +56,8 @@ function settingsPanel() {
   <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
   <p class="note" id="gNote">${gNote}</p>
   <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}</div>
+  <div class="row"><span>Discreet</span>${seg('discreet', [[false, 'Off'], [true, 'On']])}</div>
+  <p class="note">Discreet hides the money, map and notices and mutes the colours. Esc, ~ or the page button switches to a notes page at any time.</p>
   <div class="row"><span>Frame counter</span>${seg('fps', [[false, 'Off'], [true, 'FPS'], ['debug', 'Debug']])}</div>
   <div class="row"><span>Master volume</span>${range('master', 0, 1, 0.05)}</div>
   <div class="row"><span>Effects</span>${range('sfx', 0, 1, 0.05)}</div>
@@ -66,7 +77,8 @@ function helpPanel() {
   <dt>Gun store door</dt><dd>Tap TAP TO ENTER GUN STORE (or SHOP) to buy guns and ammo.</dd>
   <dt>DRIFT · BRAKE</dt><dd>Handbrake and brake or reverse.</dd>
   <dt>Weapon box</dt><dd>Tap it, then tap a weapon on the wheel.</dd>
-  <dt>II</dt><dd>Pause, next to the minimap.</dd></dl></div>
+  <dt>II</dt><dd>Pause, next to the minimap.</dd>
+  <dt>Page button</dt><dd>Under II: hides the game behind a notes page.</dd></dl></div>
   <div><h3>Keyboard and mouse</h3><dl>
   <dt>W A S D</dt><dd>Walk or drive. Shift sprints, Space is the handbrake.</dd>
   <dt>Mouse</dt><dd>Hold the right button to aim, click to shoot or punch. Aiming slows you to a walk. Drive-bys aim with the mouse.</dd>
@@ -76,7 +88,9 @@ function helpPanel() {
   <dt>0 · \`</dt><dd>Fists. You start unarmed; punches knock people down.</dd>
   <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
   <dt>H · G · Q</dt><dd>Horn, police siren, radio station (VALOR WAVE, K-PORT 104.5, HARBOR FM, off).</dd>
-  <dt>+ − · M · Esc</dt><dd>Zoom, mute, pause.</dd></dl></div></div>
+  <dt>+ − · M · P</dt><dd>Zoom, mute, pause.</dd>
+  <dt>Esc · ~</dt><dd>Notes page: hides the game and freezes it. Again to come back.</dd>
+  <dt>R after a loss</dt><dd>Retry at once.</dd></dl></div></div>
   <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Free roam keeps its own cash and the guns you buy; story progress and money are saved separately. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>
   <p class="note">Music generated with Stable Audio 3. Powered by Stability AI (Stability AI Community License).</p>`;
 }
@@ -84,15 +98,15 @@ function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on');
 function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
 
 // ---------- game flow ----------
-function startGame(mode, idx) {
+function startGame(mode, idx, resume) { // resume: go back to the saved place (and mission step) instead of the mode's start
   initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
-    const fr = STORE.get('pv.free', null); // D1: free roam has its own wallet; absent or old saves start at $250
+    const fr = STORE.save('pv.free'); // D1: free roam has its own wallet; absent or old saves start at $250
     STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
-    player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; notify('Free roam · the city is yours');
-  } else { STORY.begin(idx === -1 ? undefined : idx); if (idx === -1) STORY.offer = -1; }
-  populate(player.x, player.y);
+    player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; if (resume && fr) placeAt(fr.pos); notify(resume ? 'Welcome back' : 'Free roam · the city is yours');
+  } else { STORY.begin(idx === -1 ? undefined : idx, resume); if (idx === -1) STORY.offer = -1; }
+  populate(player.x, player.y); checkReset(); SAVE.posT = SAVE.every - 2;
 }
 function openPause() {
   if (!started || paused) return; if (shop.open) closeShop(); if (fmap.open) closeMap(); paused = true; touchReset(); mouse.down = false; wheel.open = false;
@@ -104,44 +118,64 @@ function quitToTitle() {
   if (gameMode === 'story' && !STORY.M) STORY.persist();
   STORY.end(); resetWorld(); started = false; paused = false; gameMode = null; audioPause(false);
   cam.x = SPAWN.x - 300; cam.y = SPAWN.y - 200; populate(cam.x, cam.y);
-  showUI('title');
+  showUI(savedMode() ? 'resume' : 'title');
 }
-function showRetry(idx, reason) {
+function showRetry(idx, reason, cp) {
+  UI.cp = cp || null;
   paused = true; audioPause(true); touchReset();
   $('pText').textContent = `${reason} Chapter ${idx + 1}: ${MISSIONS[idx].title}.`; $('prompt').classList.add('on'); $('prompt').dataset.i = idx;
   $('pRetry').focus();
 }
 function closeRetry(retry) {
-  const idx = +$('prompt').dataset.i; $('prompt').classList.remove('on'); paused = false; audioPause(false); last = performance.now();
-  if (retry) STORY.retry(idx);
+  const cp = UI.cp; $('prompt').classList.remove('on'); paused = false; audioPause(false); last = performance.now();
+  if (retry) STORY.retry(+$('prompt').dataset.i, cp);
 }
 $('pRetry').addEventListener('click', () => { SND.ui(); closeRetry(true); });
 $('pLater').addEventListener('click', () => { SND.uiBack(); closeRetry(false); });
+
+// ---------- teacher screen ----------
+// Esc, ~ or the page button: a plain notes page over everything, with the simulation frozen and all sound off. It changes
+// no game state, so closing it returns to exactly what was on screen before (play, pause menu, gun store or map).
+function deskOn() { if (DESK.on) return; DESK.on = true; $('desk').classList.add('on'); document.title = 'Notes'; mouse.down = false; for (const k in keys) keys[k] = false; for (const k in keysPressed) delete keysPressed[k]; touchReset(); audioHush(true); }
+function deskOff() { if (!DESK.on) return; DESK.on = false; $('desk').classList.remove('on'); document.title = 'Port Valor'; last = performance.now(); renderedPaused = false; audioHush(false); }
+addEventListener('keydown', e => { // captured first, so no other key handler sees keys pressed on the notes page
+  const tilde = e.key === '~' || (e.code === 'Backquote' && e.shiftKey);
+  if (DESK.on) { if (!e.repeat && (tilde || e.code === 'Escape')) { e.preventDefault(); deskOff(); } e.stopImmediatePropagation(); return; }
+  if (tilde) { e.preventDefault(); e.stopImmediatePropagation(); deskOn(); }
+}, true);
+$('deskX').addEventListener('click', deskOff);
+// in full screen the browser keeps Esc for itself and only leaves full screen; treat that as the same request
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && started && !UI.fsOff) deskOn(); UI.fsOff = false; });
+$('again').addEventListener('click', retryNow);
 
 $('ui').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; initAudio();
   const segEl = b.closest('.seg');
   if (segEl) {
     const key = segEl.dataset.set; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
-    SET[key] = v; saveSettings(); SND.ui();
+    SET[key] = v; saveSettings(); SND.ui(); renderedPaused = false;
     if (key === 'gfx') { if (v === 'auto') setQuality(autoQuality()); else setQuality(v); }
     setPanel(UI.panel); return;
   }
   const k = b.dataset.k;
   switch (k) {
     case 'story': case 'settings': case 'help': SND.ui(); setPanel(UI.panel === k && UI.ctx === 'title' ? null : k); break;
-    case 'free': SND.ui(); startGame('free'); break;
+    case 'continue': SND.ui(); startGame(savedMode() || 'free', undefined, true); break;
+    case 'newgame': SND.ui(); showUI('title'); break;
+    case 'free': SND.ui(); if (STORE.save('pv.free')) setPanel(UI.panel === 'free' ? null : 'free'); else startGame('free'); break;
+    case 'freekeep': SND.ui(); startGame('free'); break;
+    case 'freefresh': SND.ui(); STORE.set('pv.free', { v: SAVE_V, money: 250, owned: [], ammo: [], pos: null }); startGame('free'); break;
     case 'begin': SND.ui(); startGame('story', STORY.next() >= 0 ? undefined : -1); break;
     case 'newstory': SND.uiBack(); UI.confirm = true; $('panel').innerHTML = storyPanel(); break;
     case 'nowipe': SND.ui(); setPanel('story'); break;
-    case 'wipe': SND.uiBack(); STORE.set('pv.story', {}); STORY.load(); setPanel('story'); break;
+    case 'wipe': SND.uiBack(); STORE.set('pv.story', {}); if (STORE.get('pv.last') === 'story') STORE.set('pv.last', 'free'); STORY.load(); setPanel('story'); break;
     case 'resume': SND.ui(); closePause(); break;
     case 'restart': { SND.ui(); const i = STORY.M.idx; STORY.cleanup(); STORY.M = null; closePause(); STORY.retry(i); break; }
     case 'quit': SND.uiBack(); quitToTitle(); break;
     case 'fs': {
       const el = document.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
       const on = document.fullscreenElement || document.webkitFullscreenElement;
-      try { if (on) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else if (rq) { const p = rq.call(el); if (p && p.catch) p.catch(() => {}); } } catch (err) { /* refused */ }
+      try { UI.fsOff = !!on; if (on) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else if (rq) { const p = rq.call(el); if (p && p.catch) p.catch(() => {}); } } catch (err) { /* refused */ }
       break;
     }
   }
@@ -153,18 +187,18 @@ $('ui').addEventListener('input', e => {
 if (document.fullscreenEnabled || document.webkitFullscreenEnabled) $('fsBtn').hidden = false;
 
 addEventListener('keydown', e => {
-  if ($('prompt').classList.contains('on')) { if (e.code === 'Escape') closeRetry(false); else if (e.code === 'Enter') closeRetry(true); return; }
+  if ($('prompt').classList.contains('on')) { if (e.code === 'Escape') deskOn(); else if (e.code === 'Enter' || e.code === 'KeyR') closeRetry(true); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') {
-    if (!started) { if (UI.panel) { SND.uiBack(); setPanel(null); } return; }
-    if (paused) { closePause(); return; }
+    if (!started) { if (e.code === 'Escape') deskOn(); return; }
+    if (paused) { if (e.code === 'Escape') deskOn(); else closePause(); return; }
     if (wheel.open) { closeWheel(false); return; }
     if (shop.open) { closeShop(); return; }
     if (fmap.open) { closeMap(); return; }
     if (STORY.cut) { if (e.code === 'Escape') STORY.skip(); return; }
-    openPause();
+    if (e.code === 'Escape') deskOn(); else openPause();
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && started && !paused) openPause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) deskOn(); });
 
 // ---------- save data across artifact updates ----------
 (function bootSave() {
@@ -182,4 +216,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
   } catch (e) { /* hot reload unavailable */ }
 })();
 
-showUI('title');
+showUI(savedMode() ? 'resume' : 'title');

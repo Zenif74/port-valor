@@ -89,13 +89,14 @@ function impulse(sec, decay) {
 function applyVolumes() {
   if (!AC || !AUD.bus) return; const B = AUD.bus, t = AC.currentTime, inGame = AUD.paused ? 0 : 1;
   const F = AUDIO.fade;
-  B.master.gain.setTargetAtTime(muted ? 0 : SET.master, t, F.master);
+  B.master.gain.setTargetAtTime(muted || AUD.hush ? 0 : SET.master, t, AUD.hush ? 0.005 : F.master);
   B.sfx.gain.setTargetAtTime(SET.sfx * inGame, t, F.sfx); B.ui.gain.setTargetAtTime(SET.sfx, t, F.ui);
   B.amb.gain.setTargetAtTime(SET.amb * inGame, t, F.amb);
   B.music.gain.setTargetAtTime(SET.music * AUD.duck * (typeof MUS !== 'undefined' ? MUS.duck : 1), t, F.music);
 }
 function setMuted(m) { muted = m; applyVolumes(); }
 function audioPause(p) { AUD.paused = p; applyVolumes(); }
+function audioHush(h) { AUD.hush = h; applyVolumes(); } // the teacher screen: everything silent at once, menu music included
 
 // ---------- offline synthesis helpers ----------
 function offline(sec, build, v) {

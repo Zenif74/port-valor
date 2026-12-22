@@ -1,12 +1,28 @@
 'use strict';
 // ================= CORE: settings, quality presets, canvas, math, textures, input =================
+// localStorage with an in-memory fallback: on a managed or full device a write can throw, and then the session keeps
+// its progress in STORE.mem until the page closes. STORE.warn is raised once and shown as a single in-game notice.
 const STORE = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  mem: {}, ok: true, warn: false,
+  get(k, d) { try { const v = k in this.mem ? this.mem[k] : localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) {
+    const s = JSON.stringify(v);
+    try { localStorage.setItem(k, s); delete this.mem[k]; } catch (e) { this.mem[k] = s; if (this.ok) { this.ok = false; this.warn = true; } }
+  },
+  save(k) { return migrateSave(this.get(k, null)); }, // a versioned save, lifted to the current schema (null when there is none)
 };
+// Save schema. Version 1 had no v field: pv.free { money, owned, ammo }, pv.story { done, money, ammo, owned }.
+// Version 2 adds pos (where the player was, and the car) to both, and cur (the mission step to resume) to pv.story.
+const SAVE_V = 2;
+const MIGRATE = { 1: s => Object.assign({ pos: null }, s, { v: 2 }) }; // MIGRATE[n] lifts a version n save to n + 1
+function migrateSave(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  while ((s.v || 1) < SAVE_V) s = MIGRATE[s.v || 1](s);
+  return s; // a save from a newer version is read as is; unknown fields are kept when it is written back
+}
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
 const IS_TOUCH = (navigator.maxTouchPoints || 0) > 0 && !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1 }, STORE.get('pv.settings', {}));
+const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1, discreet: false }, STORE.get('pv.settings', {}));
 function saveSettings() { STORE.set('pv.settings', SET); }
 // quality presets: low-end tablets get lower resolution, half-res ground tiles, fewer people and cheaper effects
 const PRESETS = {

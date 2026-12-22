@@ -24,8 +24,8 @@ const wait = (p, ms) => p.waitForTimeout(ms);
   // siren duck
   out.duck = await p.evaluate(async () => { const c = player.inCar, s = makeCar('police', c.x + 120, c.y + 60, 0); s.siren = true; s.driver = { look: copLook(false), isCop: true }; activeCars.push(s);
     await new Promise(r => setTimeout(r, 300)); const d1 = MUS.duck; s.x += 2000; await new Promise(r => setTimeout(r, 300)); return { near: d1, far: MUS.duck }; });
-  // pause -> night theme
-  await p.keyboard.press('Escape'); await wait(p, 500); out.paused = await p.evaluate(() => radioNow()); await p.keyboard.press('Escape'); await wait(p, 600); out.unpaused = await p.evaluate(() => radioNow());
+  // pause (P; Esc is the teacher screen since the classroom pass) -> night theme
+  await p.keyboard.press('KeyP'); await wait(p, 500); out.paused = await p.evaluate(() => radioNow()); await p.keyboard.press('KeyP'); await wait(p, 600); out.unpaused = await p.evaluate(() => radioNow());
   // stress: 60 gunshots + explosions at once, plus forced UI sounds
   out.stress = await p.evaluate(async () => { let pk = 0; const iv = setInterval(() => { pk = Math.max(pk, AUD.voices); }, 5); MUS.peak = 0; MUS.sfxPeak = 0; AUD.stolen = 0; const x = player.x, y = player.y;
     for (let k = 0; k < 40; k++) SND.shot(k % 4, x + k * 3, y); for (let k = 0; k < 4; k++) SND.boom(x + 50, y); for (let k = 0; k < 6; k++) SND.ui(); pk = Math.max(pk, AUD.voices);

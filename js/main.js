@@ -22,12 +22,22 @@ function die() {
 }
 function respawn() {
   if (player.inCar) { player.inCar.player = false; player.inCar = null; }
-  const sp = gameMode === 'story' ? LOC.home : SPAWN;
+  const sp = SAFE.at && openGround(SAFE.at.x, SAFE.at.y) || (gameMode === 'story' ? LOC.home : SPAWN); // back to the last calm place, so little travel is lost
   Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0, roll: 0 });
   const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
   clearWanted(); if (heli) heli.leave = true;
   for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
   player.ammo.forEach((w, i) => { if (player.owned[i]) w.mag = Math.max(w.mag, 1); });
+}
+
+// ---------- instant retry ----------
+// R or the large Retry button: a failed mission restarts at the step it failed on, a death in the open city respawns. No menu.
+function retryReady() { return started && !paused && !DESK.on && !STORY.cut && (player.dead || !!STORY.failInfo); }
+function retryNow() {
+  if (!started || (!player.dead && !STORY.failInfo)) return;
+  const f = STORY.failInfo; $('prompt').classList.remove('on'); if (paused) { paused = false; audioPause(false); }
+  if (f) { STORY.failInfo = null; STORY.banner = null; wastedT = 0; STORY.retry(f.idx, f.cp); } else respawn();
+  timeScale = 1; player.hurtFlash = 0; last = performance.now(); SND.ui();
 }
 
 // ---------- entering / hijacking ----------
@@ -260,7 +270,7 @@ function updatePlayer(dt) {
   if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
   P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
   for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
-  if (keysPressed.Digit0 || keysPressed.Backquote) selectWeapon(-1);
+  if (keysPressed.Digit0 || (keysPressed.Backquote && !keys.ShiftLeft && !keys.ShiftRight)) selectWeapon(-1); // Shift+` is ~, the teacher screen
   if (keysPressed.KeyM) setMuted(!muted);
   if (keysPressed.KeyQ) cycleStation();
   if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
@@ -469,6 +479,7 @@ function render() {
   if (player.dead && started) { // desaturate the world while wasted (canvas blend; CSS filters are slow on iPad Safari)
     ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${clamp(wastedT * 1.5, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over';
   }
+  if (SET.discreet) { ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = 'rgba(128,128,128,.6)'; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over'; } // muted colours
   if (started) drawHUD();
 }
 
@@ -477,7 +488,7 @@ function render() {
 const PARK_FILL = 0.72;
 function spawnParked() { parkSpots.forEach((s, i) => { if (((i * 2654435761) >>> 0) % 1000 < PARK_FILL * 1000) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }); }
 function resetWorld() {
-  shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
+  SAFE.at = null; shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
   for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
@@ -507,26 +518,85 @@ function menuTick(dt) {
   listener.x = cam.x; listener.y = cam.y;
 }
 
-// ---------- debounced save ----------
-// money changes (and in free roam, guns and ammo) are written 2.5 s after they settle, and flushed when the page is hidden or closed
-const SAVE = { t: 0, last: null };
+const DESK = { on: false }; // the teacher screen (menu.js); declared here because the first frame can run before menu.js has loaded
+
+// ---------- autosave ----------
+// Money, guns, reserve ammo, the weapon in hand, mission steps and unlocks are written SAVE.wait s after they change, the place
+// every SAVE.every s, and everything at once when the page is hidden or closed.
+const SAVE = { t: 0, last: null, wait: 0.5, every: 20, posT: 0 };
+// last place that was calm (on open ground, no stars, not under fire): where a death puts the player back
+const SAFE = { at: null, t: 0 };
+function saveSoon() { if (SAVE.t <= 0) SAVE.t = SAVE.wait; }
 function saveSig() {
-  if (gameMode !== 'free') return money;
-  let s = money + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].mag + ':' + player.ammo[i].res + ','; return s;
+  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s;
 }
 function saveTick(dt) {
-  if (!started || player.dead) return;
+  if (!started) return;
+  if (STORE.warn) { STORE.warn = false; notify('This device will not save. Progress lasts until you close the page.'); }
+  if (player.dead) return;
   const sig = saveSig();
   if (SAVE.last === null) SAVE.last = sig;
-  if (sig !== SAVE.last) { SAVE.last = sig; SAVE.t = 2.5; }
+  if (sig !== SAVE.last) { SAVE.last = sig; saveSoon(); }
+  if (!paused && !DESK.on) { SAVE.posT += dt; if (SAVE.posT >= SAVE.every) saveSoon(); }
   if (SAVE.t > 0) { SAVE.t -= dt; if (SAVE.t <= 0) flushSave(); }
 }
+// nearest standable ground to a point, or null when the point is not a usable place
+function openGround(x, y) {
+  if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y) || x < WX0 || x > WW || y < 0 || y > WH) return null;
+  const o = { x, y }; for (let i = 0; i < 8; i++) { const p = pushObj(o, 8); if (Math.abs(p[0]) + Math.abs(p[1]) < 0.01) break; }
+  const w = worldPush(o.x, o.y, 7); return hyp(w[0], w[1]) < 0.5 && !inBuilding(o.x, o.y, 0) && !isWater(o.x, o.y) ? o : null;
+}
+// where the player is, what they drive and how they are: enough to put them back
+function posSnap() {
+  const c = !player.dead && !player.seq ? player.inCar : null, at = player.dead ? SAFE.at || SPAWN : c || player;
+  return { x: Math.round(at.x), y: Math.round(at.y), a: +(c || player).a.toFixed(2), hp: Math.max(30, Math.round(player.hp)), armor: Math.round(player.armor), cur: player.cur,
+    car: c && !c.wreck && !c.burning ? { type: c.type, col: c.col, hp: Math.round(c.hp) } : null };
+}
+function placeAt(pos) { // puts the player at a posSnap(); false when the place is not usable
+  const g = pos && openGround(pos.x, pos.y); if (!g) return false;
+  player.x = g.x; player.y = g.y; player.a = +pos.a || 0; cam.x = g.x; cam.y = g.y;
+  if (pos.hp > 0) player.hp = clamp(+pos.hp, 30, 100); if (pos.armor >= 0) player.armor = clamp(+pos.armor, 0, 100);
+  if (pos.cur >= 0 && player.owned[pos.cur]) player.cur = pos.cur;
+  if (pos.car && CT[pos.car.type]) seatIn(makeCar(pos.car.type, pos.x, pos.y, player.a, { col: String(pos.car.col) }), +pos.car.hp);
+  return true;
+}
+function seatIn(c, hp) { // the player at the wheel of c, with room around it
+  for (let i = cars.length - 1; i >= 0; i--) if (cars[i] !== c && !cars[i].mission && hyp(cars[i].x - c.x, cars[i].y - c.y) < 70) cars.splice(i, 1);
+  c.temp = false; c.parked = false; c.sleep = false; c.deployed = true; c.ai = null; c.driver = null; c.player = true; if (hp > 0) c.hp = Math.min(c.hp, hp);
+  player.inCar = c; player.hidden = true; player.seq = null; carLabel.text = c.T.name; carLabel.t = 3;
+}
 function flushSave() {
-  SAVE.t = 0; if (!started) return;
-  if (gameMode === 'story' && STORY.save) { STORY.save.money = money; STORY.store(); }
-  else if (gameMode === 'free') { // pv.free = { money, owned, ammo }: the free-roam wallet and the guns bought with it
-    const f = STORE.get('pv.free', {}) || {}; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); STORE.set('pv.free', f);
-  }
+  SAVE.t = 0; SAVE.posT = 0; if (!started) return;
+  if (gameMode === 'story' && STORY.save) { STORY.save.pos = posSnap(); STORY.persist(); }
+  else if (gameMode === 'free') { // pv.free: the free-roam wallet, the guns bought with it, and the place
+    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); STORE.set('pv.free', f);
+  } else return;
+  STORE.set('pv.last', gameMode); askPersist();
+}
+// once per device, on the first save: ask the browser not to evict the save when space runs low
+function askPersist() {
+  if (STORE.get('pv.persist', 0)) return; STORE.set('pv.persist', 1);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
+}
+// which mode Continue resumes: the last one played that has a save, or null
+function savedMode() {
+  const f = STORE.save('pv.free'), st = STORE.save('pv.story'), has = { free: !!f && typeof f.money === 'number', story: !!st && (Array.isArray(st.done) && st.done.some(Boolean) || !!st.pos) };
+  const l = STORE.get('pv.last', 'free'); return has[l] ? l : has.free ? 'free' : has.story ? 'story' : null;
+}
+
+// ---------- session checkpoints ----------
+// every CHECK.every s of active play, and when a mission is passed: save and say so, without stopping the game
+const CHECK = { every: 150, t: 0, earned: 0, last: 0 };
+function checkReset() { CHECK.t = 0; CHECK.earned = 0; CHECK.last = money; }
+function checkTick(dt) {
+  if (money > CHECK.last) CHECK.earned += money - CHECK.last; CHECK.last = money;
+  if (SAFE.t > 0) SAFE.t -= dt; else if (wanted === 0 && !player.dead && !player.seq && player.sinceHurt > 5) { SAFE.t = 5; const f = player.inCar || player; SAFE.at = { x: f.x, y: f.y }; }
+  if (player.dead || STORY.cut) return;
+  CHECK.t += dt; if (CHECK.t >= CHECK.every) checkpoint();
+}
+function checkpoint() {
+  if (money > CHECK.last) CHECK.earned += money - CHECK.last;
+  notify(`Checkpoint \u2014 $${CHECK.earned.toLocaleString('en-US')} earned.`); flushSave(); checkReset();
 }
 // read a saved free-roam loadout; anything missing or malformed falls back to unarmed
 function loadFreeLoadout(fr) {
@@ -568,7 +638,7 @@ function buyGun(k) {
   if (storeLocked(k)) { shopMsg('Locked: not available yet'); SND.click(); return; }
   if (money < GUN_PRICE[k]) { shopMsg('Not enough cash'); SND.click(); return; }
   money -= GUN_PRICE[k]; player.owned[k] = true; const w = WEAP[k]; player.ammo[k] = { mag: w.mag, res: w.mag };
-  selectWeapon(k); SND.cash(); shopMsg('Bought the ' + w.name); notify(`${w.name} bought · -$${GUN_PRICE[k]}`);
+  selectWeapon(k); saveSoon(); SND.cash(); shopMsg('Bought the ' + w.name); notify(`${w.name} bought · -$${GUN_PRICE[k]}`);
   if (gameMode === 'story') STORY.persist();
 }
 function buyAmmo(k) {
@@ -583,15 +653,20 @@ addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
 
 // ---------- loop ----------
-let last = performance.now(), renderedPaused = false;
+let last = performance.now(), renderedPaused = false, playT = 0;
+const againBtn = document.getElementById('again'); let againOn = false;
 function frame(now) {
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
+  if (DESK.on) { requestAnimationFrame(frame); return; } // the teacher screen: nothing moves, draws or sounds
+  if (keysPressed.KeyR && retryReady()) { delete keysPressed.KeyR; retryNow(); }
+  const ag = retryReady(); if (ag !== againOn) { againOn = ag; againBtn.classList.toggle('on', ag); }
   perfTick(rdt);
   if (!started) { menuTick(rdt); render(); renderedPaused = false; }
   else if (!paused && (shop.open || fmap.open)) { faceCashiers(); render(); renderedPaused = false; } // the store menu and the full map pause the world
   else if (!paused) {
     timeScale = lerp(timeScale, wheel.open ? 0.15 : (player.dead ? 0.4 : 1), 0.2);
-    update(rdt * timeScale); render(); renderedPaused = false;
+    update(rdt * timeScale); checkTick(rdt); render(); renderedPaused = false;
+    if (!playT) { playT = now; console.log(`[start] playable ${Math.round(performance.now())} ms after page start`); }
   } else if (!renderedPaused) { render(); renderedPaused = true; }
   audioUpdate(rdt); saveTick(rdt);
   mouse.clicked = false; for (const k in keysPressed) delete keysPressed[k];

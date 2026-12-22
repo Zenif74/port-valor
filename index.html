@@ -67,6 +67,20 @@ dd{margin:0;color:#c9c4ba}
 #prompt .acts{display:flex;gap:10px;flex-wrap:wrap}
 #prompt button{padding:10px 20px;min-height:48px;font:400 20px Anton,Impact,sans-serif;border:1px solid #555}
 #prompt button.pri{background:var(--acc);color:#111;border-color:var(--acc)}
+#ui.resume #nav button{font-size:clamp(34px,7vh,56px);min-height:84px;background:var(--acc);color:#111;padding:14px 24px;border:0;text-align:center}
+#ui.resume #nav button[data-k=newgame]{background:none;color:#c9c4ba;font:600 16px system-ui,Arial,sans-serif;min-height:48px;text-decoration:underline}
+.big.alt{background:none;border:1px solid #555;color:#d8d4cc}
+#again{position:fixed;left:50%;bottom:max(12vh,96px);transform:translateX(-50%);display:none;min-width:220px;min-height:72px;padding:12px 34px;background:var(--acc);color:#111;font:400 32px/1 Anton,Impact,sans-serif;border-radius:8px;z-index:4;touch-action:manipulation}
+#again.on{display:block}
+#again small{display:block;font:600 13px system-ui,Arial,sans-serif;margin-top:4px;opacity:.75}
+@media (pointer:coarse){#again small{display:none}}
+#desk{position:fixed;inset:0;display:none;z-index:30;background:#e9ebee;color:#222;overflow:auto;font:16px/1.6 Arial,Helvetica,sans-serif;-webkit-user-select:text;user-select:text}
+#desk.on{display:block}
+#desk .bar{display:flex;align-items:center;gap:14px;background:#fff;border-bottom:1px solid #d5d8dc;padding:8px 18px;color:#555;font-size:14px}
+#desk .bar b{color:#222;font-size:16px;font-weight:600}
+#desk .bar button{margin-left:auto;border:1px solid #c5c9ce;border-radius:4px;padding:6px 16px;min-height:44px;color:#444}
+#desk article{max-width:760px;margin:22px auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);padding:clamp(20px,6vw,64px)}
+#desk h2{font-size:24px;margin:0 0 4px}#desk h3{font-size:18px;margin:22px 0 4px}#desk p{margin:0 0 12px}
 #rot{display:none}
 #ui.pause #load{display:none}
 @media (max-width:760px){#ui{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);background:rgba(5,7,10,.85)}.side{padding-bottom:8px}.foot{display:none}.panel{margin:0 16px 16px;align-self:start;width:auto}#nav{flex-direction:row;flex-wrap:wrap}#nav button{font-size:24px;min-height:48px}}
@@ -85,6 +99,24 @@ dd{margin:0;color:#c9c4ba}
     <div class="foot"><span id="load">Building the city…</span><button id="fsBtn" data-k="fs" hidden>Full screen</button></div>
   </div>
   <section class="panel" id="panel" aria-live="polite"></section>
+</div>
+<button id="again">Retry<small>or press R</small></button>
+<div id="desk" role="document" aria-label="Notes">
+  <div class="bar"><b>Notes</b><span>Saved</span><button id="deskX">Close</button></div>
+  <article>
+    <h2>The water cycle</h2>
+    <p>Unit 4 summary</p>
+    <h3>1. Evaporation</h3>
+    <p>Heat from the sun turns liquid water in oceans, lakes and soil into water vapour. Plants also release vapour from their leaves, which is called transpiration.</p>
+    <h3>2. Condensation</h3>
+    <p>As the vapour rises it cools and changes back into tiny droplets. The droplets gather on dust in the air and form clouds.</p>
+    <h3>3. Precipitation</h3>
+    <p>When the droplets become too heavy they fall as rain, snow, sleet or hail, depending on the temperature of the air below the cloud.</p>
+    <h3>4. Collection</h3>
+    <p>Water runs off the land into streams and rivers, or soaks into the ground and becomes groundwater. Over time it returns to the sea and the cycle starts again.</p>
+    <h3>Questions to review</h3>
+    <ul><li>What is the difference between evaporation and transpiration?</li><li>Why do clouds form higher up, where the air is colder?</li><li>Where is most of the fresh water on Earth stored?</li></ul>
+  </article>
 </div>
 <div id="prompt" role="dialog" aria-modal="true" aria-labelledby="pTitle">
   <div class="box">

@@ -186,6 +186,7 @@ function onHudClick() {
   if (onMinimap(mouse.x, mouse.y)) { openMap(); return true; }
   const sp = shopPromptRect; if (sp && mouse.x > sp.x && mouse.x < sp.x + sp.w && mouse.y > sp.y && mouse.y < sp.y + sp.h) { const s = nearStore(); if (s) openShop(s); return true; }
   const pr = pauseRect(); if (mouse.x > pr.x && mouse.x < pr.x + pr.w && mouse.y > pr.y && mouse.y < pr.y + pr.h) { openPause(); return true; }
+  const dr = deskRect(); if (mouse.x > dr.x && mouse.x < dr.x + dr.w && mouse.y > dr.y && mouse.y < dr.y + dr.h) { deskOn(); return true; }
   const r = hudWeapRect; if (mouse.x > r.x && mouse.x < r.x + r.w && mouse.y > r.y && mouse.y < r.y + r.h) { openWheel(false); return true; }
   return false;
 }
@@ -409,10 +410,23 @@ addEventListener('mouseup', e => { if (fmap.open && e.button === 0) mapPointerUp
 function drawPauseBtn() {
   const r = pauseRect(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rr(ctx, r.x, r.y, r.w, r.h, 8); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillRect(r.x + 15, r.y + 13, 5, 20); ctx.fillRect(r.x + 26, r.y + 13, 5, 20);
+  const d = deskRect(); ctx.fillStyle = 'rgba(0,0,0,.5)'; rr(ctx, d.x, d.y, d.w, d.h, 8); ctx.fill(); // a lined page: the teacher screen
+  ctx.fillStyle = '#fff'; ctx.fillRect(d.x + 14, d.y + 10, 18, 26); ctx.fillStyle = '#555'; for (let k = 0; k < 4; k++) ctx.fillRect(d.x + 17, d.y + 15 + k * 5, k === 3 ? 7 : 12, 1.5);
+}
+// Discreet setting: no minimap, money, stars, notices or coloured edges; only what is needed to play and get back out
+function drawDiscreet(T) {
+  drawPauseBtn(); shopPromptRect = null;
+  for (let i = notices.length - 1; i >= 0; i--) { notices[i].life -= hudDt; if (notices[i].life <= 0) notices.splice(i, 1); }
+  if (T) drawTouch();
+  if (wheel.open) drawWheel();
+  if (shop.open) { drawShop(); return; }
+  if (fmap.open) { drawFullMap(); return; }
+  if (!T && !player.dead) { ctx.fillStyle = 'rgba(255,255,255,.8)'; circ(ctx, mouse.x, mouse.y, 2); ctx.fill(); }
 }
 function drawHUD() {
   const T = touchOn();
   if (STORY.cut) { drawStoryHUD(); return; }
+  if (SET.discreet) { drawDiscreet(T); return; }
   drawMinimap(); drawWeaponPanel(); drawPauseBtn();
   // location: bottom-right on desktop, under the minimap on touch
   const f = player.inCar || player, dname = areaName(f.x, f.y);
