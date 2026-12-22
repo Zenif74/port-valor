@@ -773,3 +773,62 @@ machine's run-to-run spread.
 
 **Owner to judge (iPad-unverified):** how the guns, footsteps, surf and chatter actually sound and sit in
 the mix; I can only measure the buffers.
+
+## Pass 2, Phase 7 — Mix, performance and docs
+
+**Files:** `js/audio.js` (`MIX`, `MUSIC.trackGain`), new `tests/mix.js`, `AUDIT.md` (a pass-2 status section
+above the earlier one; sections 1–7 untouched).
+
+**How the mix was measured.** `tests/mix.js` taps the master compressor's output and the SFX, ambience and
+music buses with analysers and reports RMS and peak (dBFS) over a 1.5–2.5 s window, plus the compressor's
+deepest gain reduction, in eleven situations. Desktop Chromium, default settings (master 0.85, SFX 1, music
+0.55, ambience 0.7). A loud mix is what this measures, not what it sounds like.
+
+**Targets and changes.** Driving with a station on, the radio was 7–8 dB under the engine; it should be
+close to it (GTA keeps the radio forward in the car). The generated tracks went from 0.75 to 0.9 on their
+deck, and the player's engine is trimmed to 0.75 while a station plays (`MIX.engineUnderRadio`). Nearby
+sirens pulled the compressor down 7.2 dB in a pursuit, pumping everything else, so a cruiser's siren went
+from 0.13 to 0.10 (`MIX.siren`). Nothing else changed.
+
+| Situation (after) | Output RMS | Output peak | SFX | Ambience | Music | Compressor |
+|---|---|---|---|---|---|---|
+| Title screen | −25.0 | −8.3 | — | −29.3 | −32.0 (intro) | −0.9 |
+| On foot downtown | −24.9 | −12.1 | — | −28.1 | — | 0 |
+| On foot, beach | −29.7 | −18.3 | — | −32.6 | — | 0 |
+| In car, idle, K-PORT | −19.3 | −5.4 | −27.8 | −35.2 | −23.4 | −1.3 |
+| In car, driving, K-PORT | −18.6 | −4.8 | −22.9 | −39.2 | −25.4 | −1.5 |
+| In car, radio off | −25.7 | −14.0 | −29.6 | −35.7 | — | 0 |
+| One pistol shot | −22.3 | −4.6 | −24.6 | | | −2.0 |
+| One shotgun shot | −18.0 | −3.9 | −19.4 | | | −3.3 |
+| Explosion at 120 | −13.5 | −3.4 | −13.6 | | | −4.4 |
+| Firefight (16 player + 16 cop shots in 1.8 s) | −15.3 | −1.4 | −13.6 | | | −7.0 |
+| Pursuit, 3 stars, in car | −18.6 | −1.7 | −19.4 | −30.3 | −35.5 | −5.8 |
+
+Before the change: driving with the radio, music −26.9 under an engine at −20.1; pursuit compressor −7.2 dB.
+Nothing reaches 0 dBFS; the firefight is the only situation where the compressor works hard, by design.
+The pursuit theme sits about 10 dB under the radio because sirens duck it 6 dB (D6) and it goes through the
+in-car radio band; I left that, as the sirens should lead in a chase. Numbers move ±2 dB between runs because
+traffic, the city events and the track position differ.
+
+**Performance and startup** were measured at the end of Phase 6 against Phase 5 back to back (bank ready
+502 ms, menu 112 ms, all four districts within this machine's run-to-run spread); Phase 7 changes three gain
+values only.
+
+## Known limitations after pass 2 (iPad-unverified)
+
+The earlier list above still applies. Added by pass 2, all measured in desktop Chromium only:
+
+- **I could not hear or feel anything.** Handling, body roll, camera shake, every sound, the music and the
+  mix are tuned from numbers (slip angles, buffer statistics, RMS). How they feel and sound is for the owner.
+- **Generated music** was made with Stable Audio 3's small music model (the medium model does not fit the
+  RTX 3080 next to the desktop), one take per track. Quality is unjudged.
+- **iOS `<audio>` playback through Web Audio**: the decks are unlocked on the first tap with a silent clip;
+  that Safari then lets them play, and that `createMediaElementSource` output is audible on iOS, is
+  unverified. If either fails, the synthesized songs play instead.
+- **Data use:** the tracks are about 1.1 MB each and are only fetched when first heard (up to 9.7 MB if every
+  station and theme is played).
+- **Real fps on iPad** with the pass-2 systems (ped reactions, witnesses, roadblocks, variants, the surf
+  loop) is unmeasured; desktop frame cost per district is unchanged within noise.
+- **Footsteps by ground** use the map's ground types; puddles, interiors and docks other than the piers count
+  as concrete.
+- **Police radio chatter** is a synthesized squelch with voice-like blips, not speech.

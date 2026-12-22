@@ -4,6 +4,28 @@ Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.
 
 > **This audit describes the baseline commit `c1c41fc`.** Sections 1–7 below are left as written, as the record of what the implementation started from. The game has since gone through phases 0–7 of the master implementation prompt (commits `ea12b3b` … `e73cdab` and a follow-up). The section right below summarises what changed; `DECISIONS.md` has every decision, measurement and deviation.
 
+## Status after pass 2: feel, city life and audio (2026-12-22)
+
+Still 11 JS files (5,480 lines), no build step and no new dependencies. Pass 2 adds `assets/audio/` (9 generated
+music tracks, 9.7 MB, loaded only when first heard) and a `tests/` folder of Playwright scripts (`regression.js`,
+`determinism.js`, `measure.js`, `bench.js` and one per area). Commits `e55f6db` … the Phase 7 commit; every
+decision, number and deviation is in `DECISIONS.md` under "Pass 2".
+
+| Area | What changed (pass 2 phase) | Key files |
+|---|---|---|
+| Car handling | Weight, slip and grip per car type, handbrake drifts, kerbs; all values in `HANDLING` (player and AI split) (1). Body roll and bounce, smoothed camera with shake, gears with shift thumps, tyre squeal (2). | `js/cars.js`, `js/main.js`, `js/audio.js` |
+| On foot | Acceleration, turning and sprint feel; aiming slows to a walk; right mouse button aims (1). | `js/main.js` |
+| Pedestrians | Staged reactions (notice, watch, flee, dodge, recover), hands up at gunpoint, bodies, building collision, crowd separation (3a). Witnesses phone the police (3b). | `js/peds.js` |
+| Traffic | Drivers startle and swerve, pull over for sirens, honk; stuck cars reverse and go round instead of teleporting (3b). | `js/cars.js` |
+| Gangs | Hangouts in the harbor and suburbs in free roam, with a stare-down before they shoot (3b). | `js/story.js` |
+| Police | Batons until the player fires, guns from 3 stars, SWAT share, roadblocks from 4 stars, siren states, star stingers; all values in `POLICE` (4). | `js/combat.js` |
+| Music | Three radio stations (two tracks each), pursuit, title and night themes; static switches, resume, siren duck, voice pools; synthesized fallback for every track (5, 5.5). | `js/audio.js`, `assets/audio/` |
+| Sound effects | Layered guns, 2–4 variants per common sound with no repeats, footsteps by ground, surf, gulls, police radio chatter, wall scrape (6). Mix levels set from measurements (7). | `js/audio.js`, `js/world.js` |
+| Build / tests | Playwright scripts are now in the repo: regression 8/8, determinism hashes, startup and frame-cost budgets. | `tests/` |
+
+Everything about feel, sound and real iPad frame rate is unverified: see "Known limitations after pass 2" in
+`DECISIONS.md`.
+
 ## Status after phases 0–7 (2026-12-20)
 
 Still 11 JS files and no new dependencies, build step or external requests beyond the Google Font.

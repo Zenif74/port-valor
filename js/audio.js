@@ -375,6 +375,12 @@ function buildLoops() {
     n.connect(lp); lp.connect(am); lfo.connect(lg); lg.connect(am.gain); am.connect(g); g.connect(p); p.connect(B.amb); L.surf = { g, p }; }
   AUD.L = L;
 }
+// mix (pass 2, Phase 7), set from tests/mix.js: RMS after the master compressor, Chromium
+const MIX = {
+  engineUnderRadio: 0.75, // the player's engine while a station plays (−2.5 dB), so the radio sits within ~3 dB of it
+  siren: 0.1,             // a nearby police siren (was 0.13: it pulled the compressor down 7 dB in a pursuit)
+  sirenOwn: 0.06,         // the player's own cruiser
+};
 // ambience tuning (pass 2, Phase 6)
 const AMB = {
   surf: 0.16,       // coast bed level on the beach
@@ -424,7 +430,7 @@ function audioUpdate(dt) {
     const fq = E.rpm / 30 * ch[0];
     E.o1.frequency.setTargetAtTime(fq, t, 0.03); E.o2.frequency.setTargetAtTime(fq * 1.008, t, 0.03); E.sub.frequency.setTargetAtTime(fq / 2, t, 0.03); E.lfo.frequency.setTargetAtTime(fq / 2, t, 0.03);
     E.lp.frequency.setTargetAtTime(260 + E.rpm * 0.22 * (0.85 + load * 1.1) * ch[1], t, 0.05);
-    E.g.gain.setTargetAtTime((EA.gain + EA.load * load) * (over ? EA.overrun : 1) * ch[2], t, E.cutT > 0 ? 0.015 : 0.08);
+    E.g.gain.setTargetAtTime((EA.gain + EA.load * load) * (over ? EA.overrun : 1) * ch[2] * (AUD.station < RADIO_OFF && wanted === 0 ? MIX.engineUnderRadio : 1), t, E.cutT > 0 ? 0.015 : 0.08);
     E.ng.gain.setTargetAtTime(load > 0 ? 0.03 + load * 0.04 + r * 0.04 : 0.012, t, 0.1);
     // tyres: the same slip amount that draws skid marks and smoke
     const slip = Math.abs(c.lat || 0), sk = clamp(c.slip || 0, 0, 1);
@@ -443,7 +449,7 @@ function audioUpdate(dt) {
     const dop = clamp((C_SOUND - vl) / (C_SOUND - vs), 0.8, 1.25);
     L.siren.o.frequency.setTargetAtTime(base * dop, t, 0.02); L.siren.o2.frequency.setTargetAtTime(base * dop * 1.003, t, 0.02);
     L.siren.lp.frequency.setTargetAtTime(clamp(9000 / (1 + sd / 300), 700, 4000), t, 0.1);
-    L.siren.g.gain.setTargetAtTime((sc === player.inCar ? 0.06 : 0.13) / (1 + Math.pow(sd / 380, 1.5)), t, 0.08);
+    L.siren.g.gain.setTargetAtTime((sc === player.inCar ? MIX.sirenOwn : MIX.siren) / (1 + Math.pow(sd / 380, 1.5)), t, 0.08);
     if (AUD.pan) L.siren.p.pan.setTargetAtTime(clamp((sc.x - listener.x) / 600, -0.85, 0.85), t, 0.08);
   } else L.siren.g.gain.setTargetAtTime(0, t, 0.15);
   // --- helicopter
@@ -507,7 +513,7 @@ const MUSIC = {
   heatLP: [18000, 2600, 4200, 9000, 18000, 18000], // mood: the pursuit music opens up with each star
   voices: 10,            // D11: music pool (synth notes and drum hits; a playing deck counts as one)
   masterMin: 28,         // D11: master cap = SFX cap + music pool, never below this
-  trackGain: 0.75,       // generated tracks are mastered loud: trim them to sit with the synth songs
+  trackGain: 0.9,        // generated tracks (−16 LUFS) on their deck; Phase 7: 0.75 → 0.9 so the radio sits near the engine
   synthGain: 1,
   firstMax: 40,          // s: a station heard for the first time starts somewhere in its first 40 s (live radio)
 };
