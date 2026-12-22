@@ -832,3 +832,31 @@ The earlier list above still applies. Added by pass 2, all measured in desktop C
 - **Footsteps by ground** use the map's ground types; puddles, interiors and docks other than the piers count
   as concrete.
 - **Police radio chatter** is a synthesized squelch with voice-like blips, not speech.
+
+## Pass 2, Phase 7.5 — Regression sweep (2026-12-22)
+
+Every script in `tests/` run in turn on the final build (desktop Chromium, auto preset unless noted). All
+exited 0 with no page errors.
+
+- **regression.js 8/8** (fists and wheel, hijack and bail, traffic and chases, full map, story steps,
+  radio flow 6, gun store, saves).
+- **determinism.js** unchanged since Phase 6: walk −97797518, drive −1486231202 (ends 4353, 2891),
+  crash −1746350470.
+- **handling, peds, street, traffic, police:** pass with the Phase 1–4 behaviour (witness star after
+  3.6 s, a hurt caller cancels; siren yield; go-round without ghosting; batons only at 1 star until the
+  player fires, then 4 cop shots; dispatch 4 stars 4 cars + 4 SWAT, 5 stars helicopter; roadblock 805–817
+  units ahead, across the road).
+- **music:** menu, cycle wave → kport → harbor → off → wave, heat lowpass 7.2 kHz, duck 0.5 / 1, pause →
+  night → back to kport, SFX pool peak 32 of 32.
+- **sfx:** pier/beach/park/sidewalk footsteps, 0 repeated variants in 12 shots, burst peak 32 of 32.
+- **mix:** as in Phase 7, no output above −1.4 dBFS.
+- **measure.js Low / High:** SFX stress capped at 18 (Low) and 32 (High); no music voices dropped.
+- **bench.js** (95%/90% trimmed ms, quiet machine): downtown 0.881/0.861, uptown 0.870/0.651, suburbs
+  0.672/0.653, coast 0.518/0.497, the same as Phase 6 (0.888, 0.866, 0.654, 0.487).
+
+**Startup is unconfirmed against its budget.** Another program on this machine (a Playwright perf script
+from a different project) kept starting headless Chrome at 600–700% CPU during the sweep. Menu
+interactive stayed within budget in every run (112–136 ms of 139). Bank ready swung with that load:
+Phase 6 and Phase 7 builds alternated gave 505/636/1462 ms and 567/582/657 ms. Phase 7 does not touch the
+bank code path (three gain values), and on a quiet machine at the end of Phase 6 the bank was ready in
+502 ms (budget 561). A clean rerun with nothing else running is still owed.
