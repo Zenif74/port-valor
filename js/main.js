@@ -327,7 +327,7 @@ function updatePlayer(dt) {
   animPed(P, dt, false);
   const sn = Math.floor(P.ph / PI); if (sn !== P.stepN) { P.stepN = sn; if (P.moveAmt > 0.3) SND.step(P.x, P.y, P.running); }
   handleShooting(dt);
-  if (keysPressed.KeyF || keysPressed.KeyE) { const gs = nearStore(); if (gs) openShop(gs); else { const c = nearestEnterable(); if (c) startEnter(c); } }
+  if (keysPressed.KeyF || keysPressed.KeyE) { const k = TC.pick || {}, gs = k.store || (k.car ? null : nearStore()); if (gs) openShop(gs); else { const c = k.car || nearestEnterable(); if (c) startEnter(c); } }
   for (let i = pickups.length - 1; i >= 0; i--) {
     const p = pickups[i]; if (hyp(p.x - P.x, p.y - P.y) > 22) continue;
     if (collect(p) !== false) pickups.splice(i, 1);
@@ -810,7 +810,7 @@ function frame(now) {
     if (!playT) { playT = now; console.log(`[start] playable ${Math.round(performance.now())} ms after page start`); }
   } else if (!renderedPaused) { render(); renderedPaused = true; }
   audioUpdate(rdt); saveTick(rdt);
-  mouse.clicked = false; for (const k in keysPressed) delete keysPressed[k];
+  mouse.clicked = false; TC.pick = null; for (const k in keysPressed) delete keysPressed[k];
   requestAnimationFrame(frame);
 }
 addEventListener('keydown', e => { if (e.code === 'Tab' && started && !paused && !e.repeat && !STORY.cut) openWheel(true); });

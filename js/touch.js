@@ -2,7 +2,7 @@
 // ================= TOUCH: virtual sticks and buttons for tablets =================
 // Left half: floating move stick (on foot it walks, sprints when pushed fully; in a car the car drives toward
 // the direction you point). Right half: floating aim stick (aims, fires past the ring). Buttons sit above it.
-const TC = { used: false, mouseT: 0, move: stk(), aim: stk(), held: {}, list: [], fire: false, aimA: 0, lock: null, one: { on: false, id: null }, tapUntil: 0, side: 1 };
+const TC = { used: false, mouseT: 0, move: stk(), aim: stk(), held: {}, list: [], fire: false, aimA: 0, lock: null, one: { on: false, id: null }, tapUntil: 0, pick: null, side: 1 };
 function stk() { return { id: null, bx: 0, by: 0, x: 0, y: 0, dx: 0, dy: 0, mag: 0, a: 0, on: false }; }
 function touchOn() {
   if (SET.touch === 'on') return true; if (SET.touch === 'off') return false;
@@ -19,12 +19,17 @@ function oneHand() { return SET.scheme === 'one' || (SET.scheme !== 'two' && Mat
 function onePad() { const w = Math.min(VW, ONE.w), h = Math.min(VH * 0.62, ONE.h), side = VW <= ONE.w * 1.2 ? 1 : TC.side; return { x: side < 0 ? 0 : VW - w, y: VH - h, w, h, side }; }
 function oneStart(id, x, y, t) { // t = the event's own time, so a slow frame does not turn a quick tap or swipe into a hold
   const p = onePad(); if (VW > ONE.w * 1.2 && (x < p.x || x > p.x + p.w)) TC.side = x < VW / 2 ? -1 : 1;
-  TC.one = { on: true, id, x0: x, y0: y, x, y, t0: t, far: 0 }; if (!player.inCar) startStick(TC.move, id, x, y);
+  TC.one = { on: true, id, x0: x, y0: y, x, y, t0: t, far: 0, px: player.x, py: player.y }; if (!player.inCar) startStick(TC.move, id, x, y);
+}
+// what a swipe up uses: the shop or car in reach where the thumb went down, because the swipe itself walks a few steps
+function pickFrom(x, y) {
+  const P = player, ox = P.x, oy = P.y; if (hyp(ox - x, oy - y) > 90) return null; // moved by something else
+  P.x = x; P.y = y; const k = { store: nearStore(), car: nearestEnterable() }; P.x = ox; P.y = oy; return k;
 }
 function oneEnd(t) {
   const O = TC.one, held = t - O.t0, dx = O.x - O.x0, dy = O.y - O.y0; O.on = false; endStick(TC.move);
   if (held > ONE.tapMs * 1.6) return;
-  if (dy < -ONE.flick && Math.abs(dx) < -dy) { keysPressed.KeyF = true; return; }
+  if (dy < -ONE.flick && Math.abs(dx) < -dy) { keysPressed.KeyF = true; if (!player.inCar) TC.pick = pickFrom(O.px, O.py); return; }
   if (O.far < ONE.tapMove && held <= ONE.tapMs) TC.tapUntil = performance.now() + ONE.fireMs;
 }
 // steering from the thumb's place on the pad: a dead middle for straight on, full lock near the edges

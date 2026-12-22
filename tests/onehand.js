@@ -11,11 +11,10 @@ const REACH = 430; // px from the bottom corner of the thumb's side: a comfortab
     const phone = Math.min(w, h) < 600, tag = `${w}x${h}`;
     return T.page(tag, { touch: true, ctx: { viewport: { width: w, height: h }, hasTouch: true, isMobile: true } }, async (p, H) => {
       const cdp = await H.ctx.newCDPSession(p);
-      const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 1 })) });
-      const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await wait(p, 40); await touch('touchEnd', []); };
-      const flick1 = async (x, y, dy) => { await touch('touchStart', [[x, y]]); for (let k = 1; k <= 3; k++) { await wait(p, 16); await touch('touchMove', [[x, y + dy * k / 3]]); } await touch('touchEnd', []); };
-      // on a busy machine the simulated swipe can take longer than a swipe may (then it is a drag): put things back and send it again
-      const flick = async (x, y, dy, reset) => { for (let n = 0; n < 6; n++) { if (reset) { await reset(); await wait(p, 200); } const t = Date.now(); await flick1(x, y, dy); if (Date.now() - t < 250) return; await wait(p, 300); } };
+      const touch = (type, pts, at) => cdp.send('Input.dispatchTouchEvent', { type, ...(at ? { timestamp: at } : {}), touchPoints: pts.map(([x, y]) => ({ x, y, id: 1 })) });
+      const tap = async (x, y) => { const t0 = Date.now() / 1000; await touch('touchStart', [[x, y]], t0); await wait(p, 40); await touch('touchEnd', [], t0 + 0.06); };
+      // the finger's own times are set here (120 ms for the whole swipe), so a busy machine cannot turn it into a slow drag
+      const flick = async (x, y, dy, reset) => { if (reset) { await reset(); await wait(p, 200); } const t0 = Date.now() / 1000; await touch('touchStart', [[x, y]], t0); for (let k = 1; k <= 3; k++) await touch('touchMove', [[x, y + dy * k / 3]], t0 + 0.035 * k); await touch('touchEnd', [], t0 + 0.12); };
       await p.evaluate(() => { startGame('free'); }); await wait(p, 300);
       T.ok(`${tag}: One-hand is the default only on phones`, await p.evaluate(() => oneHand()) === phone);
       await p.evaluate(() => { SET.scheme = 'one'; }); await wait(p, 100);
@@ -49,6 +48,11 @@ const REACH = 430; // px from the bottom corner of the thumb's side: a comfortab
       await p.evaluate(() => { keysPressed.KeyF = false; window.__sw = 0; const o = window.oneEnd; window.oneEnd = t => { o(t); if (keysPressed.KeyF) window.__sw++; }; window.oneEnd.old = o; });
       await touch('touchStart', [[mx, my]]); const stall = p.evaluate(() => { const t = performance.now(); while (performance.now() - t < 600); }); await wait(p, 30); touch('touchMove', [[mx, my - 90]]); await wait(p, 30); await touch('touchEnd', []); await stall; await wait(p, 100);
       T.ok(`${tag}: a swipe during a slow frame still counts`, await p.evaluate(() => { window.oneEnd = window.oneEnd.old; return window.__sw === 1; })); await wait(p, 1600);
+      // the swipe itself walks a little: the car in reach when the thumb went down is the one that counts
+      const edge = await p.evaluate(async () => { const w = t => new Promise(r => setTimeout(r, t)), c = window.__c; player.inCar = null; player.seq = null; c.player = false; c.vx = c.vy = c.speed = 0; c.a = 0; clearWanted(); player.x = XS[4]; player.y = YS[5] + 160; c.x = player.x; c.y = player.y + 40; if (!activeCars.includes(c)) activeCars.push(c); let d = 40; while (nearestEnterable() === c && d < 200) c.y = player.y + ++d; c.y = player.y + d - 2;
+        const near = nearestEnterable() === c, o = onePad(), x = o.x + o.w / 2, y = o.y + o.h * 0.7, t = performance.now(); oneStart(77, x, y, t); player.y -= 30; TC.one.y = y - 90; TC.one.far = 90; const far = nearestEnterable() !== c; oneEnd(t + 330); await w(150); const got = !!player.seq && player.seq.c === c; await w(2200); return { near, far, got, in: player.inCar === c }; });
+      T.ok(`${tag}: a swipe that walks out of reach still gets in the car it started at`, edge.near && edge.far && edge.got && edge.in, edge);
+      await p.evaluate(() => { player.inCar = null; player.seq = null; __c.player = false; player.x = XS[4]; player.y = YS[5] + 160; });
       // two-stick scheme is still there
       await p.evaluate(() => { SET.scheme = 'two'; }); await touch('touchStart', [[w * 0.55, h * 0.9]]); await touch('touchMove', [[w * 0.55 + 30, h * 0.9]]); await wait(p, 80);
       T.ok(`${tag}: the two-stick scheme still works`, await p.evaluate(() => TC.aim.on)); await touch('touchEnd', []);
