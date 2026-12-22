@@ -6,8 +6,10 @@ const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 
 function navItems() {
   if (UI.ctx === 'resume') return [['continue', 'Continue'], ['newgame', 'New game']];
-  if (UI.ctx === 'title') return [['story', 'Story'], ['free', 'Free roam'], ['settings', 'Settings'], ['help', 'How to play']];
-  const L = [['resume', 'Resume']];
+  if (UI.ctx === 'title') return [['story', 'Story'], ['free', 'Free roam'], ['daily', 'Daily run'], ['settings', 'Settings'], ['help', 'How to play']];
+  if (UI.ctx === 'daily') return [['again', 'Run again'], ['quit', 'Done']];
+  const L = [['resume', 'Resume'], ['progress', 'Progress']];
+  if (gameMode === 'daily') L.push(['again', 'Start the run again']);
   if (STORY.M) L.push(['restart', 'Restart mission']);
   L.push(['settings', 'Settings'], ['help', 'How to play'], ['quit', 'Quit to title']);
   return L;
@@ -16,13 +18,39 @@ function renderNav() {
   $('nav').innerHTML = navItems().map(([k, t]) => `<button data-k="${k}" class="${UI.panel === k ? 'sel' : ''}">${t}</button>`).join('');
   $('ui').classList.toggle('pause', UI.ctx === 'pause'); $('ui').classList.toggle('resume', UI.ctx === 'resume');
   $('logo').innerHTML = UI.ctx === 'pause' ? 'PAUSED' : 'PORT <span>VALOR</span>';
-  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : 'Free roam') : UI.ctx === 'resume' ? resumeLine() : 'Downtown · Uptown · Suburbs · Coast';
+  $('tag').textContent = UI.ctx === 'pause' ? (STORY.M ? `Chapter ${STORY.M.idx + 1}: ${STORY.M.def.title}` : gameMode === 'story' ? 'Story mode' : gameMode === 'daily' ? 'Daily run' : 'Free roam') : UI.ctx === 'daily' ? 'Daily run · ' + DAILY.day : UI.ctx === 'resume' ? resumeLine() : 'Downtown · Uptown · Suburbs · Coast';
 }
 function setPanel(k) {
   UI.panel = k; UI.confirm = false; const P = $('panel');
   if (!k) { P.classList.remove('on'); P.innerHTML = ''; renderNav(); return; }
-  P.innerHTML = k === 'free' ? freePanel() : k === 'story' ? storyPanel() : k === 'settings' ? settingsPanel() : helpPanel();
+  P.innerHTML = k === 'progress' ? progressPanel() : k === 'daily' ? dailyPanel() : k === 'free' ? freePanel() : k === 'story' ? storyPanel() : k === 'settings' ? settingsPanel() : helpPanel();
   P.classList.add('on'); renderNav();
+}
+// ---------- progress ----------
+const pct = k => Math.round(clamp(k, 0, 1) * 100);
+function meter(id, name, right, k) { return `<div class="meter" data-m="${id}"><b>${name}</b><span>${right}</span><div><i style="width:${pct(k)}%"></i></div></div>`; }
+function carIcon(t, on) { const c = CT[t], w = c.l * 0.95, h = c.w * 0.95, x = 36 - w / 2, y = 18 - h / 2, col = on ? { taxi: '#e0b020', police: '#e8eaee', swat: '#3a4048', sport: '#d4af37', muscle: '#8f3f3f' }[t] || '#7f9fbf' : '#3a3d42'; return `<svg viewBox="0 0 72 36" width="72" height="36" aria-hidden="true"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7" fill="${col}"/><rect x="${x + w * 0.24}" y="${y + 3}" width="${w * 0.48}" height="${h - 6}" rx="4" fill="rgba(0,0,0,.45)"/></svg>`; }
+function progressPanel() {
+  const r = rankOf(PROG.xp), got = Object.keys(PROG.cars).length, all = UNLOCKS.length;
+  const cars = UNLOCKS.map(([n, t]) => { const on = PROG.jobs >= n, left = n - PROG.jobs; return `<button data-k="car" data-car="${t}" class="${on ? 'open' : 'lock'}" ${on ? '' : 'disabled'}>${carIcon(t, on || PROG.cars[t])}<b>${CT[t].name}</b><small>${on ? 'Call it in' : `${left} more job${left > 1 ? 's' : ''}`}${PROG.cars[t] ? ' · driven' : ''}</small></button>`; }).join('');
+  return `<h2>Progress</h2>${meter('rank', 'Rank ' + r.r, `${r.left} XP to rank ${r.r + 1}`, r.k)}
+  <h3>District control</h3><div class="ctl">${AREAS.map((a, i) => meter('ctl-' + i, a, PROG.control[i] >= 100 ? 'Yours' : `${100 - PROG.control[i]}% to go`, PROG.control[i] / 100)).join('')}</div>
+  <h3>Cars · ${got} of ${all} driven</h3><div class="cars">${cars}</div><p class="note">Jobs: pass a chapter, clear a gang corner, lose a chase of two stars or more, or finish a mystery call.</p>`;
+}
+function renderNext() { // "Next: ..." on the pause menu and on the first screen
+  const on = UI.ctx === 'pause' || UI.ctx === 'resume', e = $('nextup'); e.classList.toggle('on', on); if (!on) return;
+  const g = nextGoal(); e.querySelector('p').textContent = 'Next: ' + g.text; e.querySelector('i').style.width = Math.max(4, pct(g.k)) + '%';
+}
+function dailyPanel() {
+  const b = dailyBest() || { score: 0, stars: 0, cash: 0, time: 0 }, st = n => `${n} star${n === 1 ? '' : 's'}`;
+  return `<h2>${DAILY.isBest ? 'New best today' : 'Run over'}</h2><p class="sub">${dailyScore().toLocaleString('en-US')} points</p>
+  <dl class="score"><dt>Reached</dt><dd>${st(DAILY.stars)}</dd><dt>Earned</dt><dd>$${DAILY.cash.toLocaleString('en-US')}</dd><dt>Survived</dt><dd>${mmss(DAILY.t)}</dd><dt>Best today</dt><dd>${b.score.toLocaleString('en-US')} points · ${st(b.stars)}</dd></dl>
+  <textarea id="shareT" readonly rows="3" aria-label="Result to share">${escH(dailyText())}</textarea><button class="big" data-k="copy">Copy result<small id="copyS">Paste it anywhere</small></button><p class="note">Score: 1,000 a star, $1 a point, 5 points a second. Same start for everyone today. Best scores stay on this device.</p>`;
+}
+function copyResult() {
+  const done = ok => { const s = $('copyS'); if (s) s.textContent = ok ? 'Copied' : 'Select the text above to copy it'; };
+  const old = () => { const t = $('shareT'); t.focus(); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* not allowed */ } done(ok); };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(dailyText()).then(() => done(true), old); else old(); } catch (e) { old(); }
 }
 function resumeLine() { // what Continue goes back to
   const m = savedMode(), s = STORE.save(m === 'story' ? 'pv.story' : 'pv.free') || {}, at = s.pos && openGround(s.pos.x, s.pos.y);
@@ -102,28 +130,33 @@ function helpPanel() {
   <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Free roam keeps its own cash and the guns you buy; story progress and money are saved separately. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>
   <p class="note">Music generated with Stable Audio 3. Powered by Stability AI (Stability AI Community License).</p>`;
 }
-function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); soundOffer(); }
+function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); soundOffer(); renderNext(); }
 function soundOffer() { $('snd').classList.toggle('on', !SET.sound && !SET.soundAsked && !started); } // offered once, on the first screen
 function hideUI() { $('ui').classList.remove('on'); $('snd').classList.remove('on'); setPanel(null); }
 
 // ---------- game flow ----------
 function startGame(mode, idx, resume) { // resume: go back to the saved place (and mission step) instead of the mode's start
+  if (mode === 'daily') { withSeed(daySeed(dayKey()), () => startMode(mode)); return; } // everything the start draws at random follows the date
+  startMode(mode, idx, resume);
+}
+function startMode(mode, idx, resume) {
   wantAudio(); hideUI(); resetWorld(); if (!SET.soundAsked) { SET.soundAsked = true; saveSettings(); } gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     const fr = STORE.save('pv.free'); // D1: free roam has its own wallet; absent or old saves start at $250
     STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; if (resume && fr) placeAt(fr.pos); notify(resume ? 'Welcome back' : 'Free roam · the city is yours');
+  } else if (mode === 'daily') { dailyStart(); notify(`Daily run \u00b7 ${mmss(DAILY.len)} or one knock-out`);
   } else { STORY.begin(idx === -1 ? undefined : idx, resume); if (idx === -1) STORY.offer = -1; }
-  populate(player.x, player.y); checkReset(); SAVE.posT = SAVE.every - 2;
+  populate(player.x, player.y); checkReset(); SAVE.posT = SAVE.every - 2; if (PROG.mystery && mode !== 'daily') EVENT.wait = 8;
 }
 function openPause() {
   if (!started || paused) return; if (shop.open) closeShop(); if (fmap.open) closeMap(); paused = true; touchReset(); mouse.down = false; wheel.open = false;
-  audioPause(true); showUI('pause');
+  audioPause(true); showUI('pause', 'progress');
 }
 function closePause() { if (!paused) return; paused = false; audioPause(false); hideUI(); last = performance.now(); }
 function quitToTitle() {
-  flushSave(); shop.open = false;
+  flushSave(); if (gameMode === 'daily') dailyCommit(); shop.open = false;
   if (gameMode === 'story' && !STORY.M) STORY.persist();
   STORY.end(); resetWorld(); started = false; paused = false; gameMode = null; audioPause(false);
   cam.x = SPAWN.x - 300; cam.y = SPAWN.y - 200; populate(cam.x, cam.y);
@@ -170,7 +203,11 @@ $('ui').addEventListener('click', e => {
   }
   const k = b.dataset.k;
   switch (k) {
-    case 'story': case 'settings': case 'help': SND.ui(); setPanel(UI.panel === k && UI.ctx === 'title' ? null : k); break;
+    case 'daily': SND.ui(); startGame('daily'); break;
+    case 'again': SND.ui(); dailyCommit(); startGame('daily'); break;
+    case 'copy': SND.ui(); copyResult(); break;
+    case 'car': if (deliverCar(b.dataset.car)) { SND.ui(); closePause(); } else { SND.click(); b.querySelector('small').textContent = wanted > 0 ? 'Lose the cops first' : 'No room here'; } break;
+    case 'story': case 'settings': case 'help': case 'progress': SND.ui(); setPanel(UI.panel === k && UI.ctx === 'title' ? null : k); break;
     case 'continue': SND.ui(); startGame(savedMode() || 'free', undefined, true); break;
     case 'newgame': SND.ui(); showUI('title'); break;
     case 'free': SND.ui(); if (STORE.save('pv.free')) setPanel(UI.panel === 'free' ? null : 'free'); else startGame('free'); break;

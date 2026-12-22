@@ -16,7 +16,7 @@ function playerDamage(d) {
   if (player.hp <= 0) { player.hp = 0; die(); }
 }
 function die() {
-  player.dead = true; wastedT = 0; wheel.open = false; SND.wasted(); touchReset(); STORY.onDeath();
+  player.dead = true; wastedT = 0; wheel.open = false; SND.wasted(); touchReset(); STORY.onDeath(); ddaKO();
   if (player.seq) { const c = player.seq.c; if (c.ai) c.ai.mode = 'traffic'; player.seq = null; }
   if (!player.inCar) { player.state = 'dead'; player.vx = player.vy = 0; }
 }
@@ -24,7 +24,8 @@ function respawn() {
   if (player.inCar) { player.inCar.player = false; player.inCar = null; }
   const sp = SAFE.at && openGround(SAFE.at.x, SAFE.at.y) || (gameMode === 'story' ? LOC.home : SPAWN); // back to the last calm place, so little travel is lost
   Object.assign(player, { x: sp.x, y: sp.y, hp: 100, armor: 0, dead: false, state: 'player', hidden: false, under: false, seq: null, vx: 0, vy: 0, reloadT: 0, spin: 0, roll: 0 });
-  const fee = Math.min(money, 500); money -= fee; if (fee) notify(`Hospital bill: -$${fee}`);
+  const fee = Math.min(500, Math.floor(money * 0.1)); money -= fee; // never more than 10% of the cash
+  if (fee) notify(`Hospital bill: -$${fee}`);
   clearWanted(); if (heli) heli.leave = true;
   for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop && peds[i].state === 'cop') peds.splice(i, 1);
   player.ammo.forEach((w, i) => { if (player.owned[i]) w.mag = Math.max(w.mag, 1); });
@@ -35,6 +36,7 @@ function respawn() {
 function retryReady() { return started && !paused && !DESK.on && !STORY.cut && (player.dead || !!STORY.failInfo); }
 function retryNow() {
   if (!started || (!player.dead && !STORY.failInfo)) return;
+  if (gameMode === 'daily') { dailyCommit(); startGame('daily'); return; }
   const f = STORY.failInfo; $('prompt').classList.remove('on'); if (paused) { paused = false; audioPause(false); }
   if (f) { STORY.failInfo = null; STORY.banner = null; wastedT = 0; STORY.retry(f.idx, f.cp); } else respawn();
   timeScale = 1; player.hurtFlash = 0; last = performance.now(); SND.ui();
@@ -198,7 +200,7 @@ function runSeq(dt) {
         c.door = 0; SND.slam(c.x, c.y); camKick(2);
         c.ai = null; c.parked = false; c.sleep = false; c.temp = false; c.siren = false; c.deployed = true;
         player.seq = null; player.under = false; player.hidden = true;
-        carLabel.text = c.T.name; carLabel.t = 3;
+        carLabel.text = c.T.name; carLabel.t = 3; gotCar(c.type);
         if (S.type === 'hijack') notify('Hijacked a ' + c.T.name);
       }
       break;
@@ -265,9 +267,9 @@ function aimHeld() {
 }
 function updatePlayer(dt) {
   const P = player; if (P.aimT > 0) P.aimT -= dt;
-  if (P.dead) { wastedT += dt; if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
+  if (P.dead) { wastedT += dt; if (gameMode === 'daily') { if (wastedT > 1) dailyEnd(); } else if (wastedT > 4.5) respawn(); if (!P.inCar && P.state === 'dead') { /* lie */ } return; }
   P.sinceHurt += dt; if (P.hurtFlash > 0) P.hurtFlash = Math.max(0, P.hurtFlash - dt * 1.5);
-  if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * dt);
+  if (P.sinceHurt > 5 && P.hp < 50) P.hp = Math.min(50, P.hp + 6 * ddaRegen() * dt);
   P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
   for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
   if (keysPressed.Digit0 || (keysPressed.Backquote && !keys.ShiftLeft && !keys.ShiftRight)) selectWeapon(-1); // Shift+` is ~, the teacher screen
@@ -490,7 +492,7 @@ function render() {
 const PARK_FILL = 0.72;
 function spawnParked() { parkSpots.forEach((s, i) => { if (((i * 2654435761) >>> 0) % 1000 < PARK_FILL * 1000) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }); }
 function resetWorld() {
-  SAFE.at = null; shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
+  EVENT.p = null; EVENT.wait = 0; POL.peak = 0; SAFE.at = null; shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
   for (const A of [peds, pickups, parts, tracers, floats, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
@@ -588,18 +590,154 @@ function savedMode() {
 
 // ---------- session checkpoints ----------
 // every CHECK.every s of active play, and when a mission is passed: save and say so, without stopping the game
-const CHECK = { every: 150, t: 0, earned: 0, last: 0 };
-function checkReset() { CHECK.t = 0; CHECK.earned = 0; CHECK.last = money; }
+const CHECK = { every: 150, t: 0, earned: 0, last: 0, chase: false };
+function checkReset() { CHECK.chase = false; CHECK.t = 0; CHECK.earned = 0; CHECK.last = money; }
 function checkTick(dt) {
   if (money > CHECK.last) CHECK.earned += money - CHECK.last; CHECK.last = money;
   if (SAFE.t > 0) SAFE.t -= dt; else if (wanted === 0 && !player.dead && !player.seq && player.sinceHurt > 5) { SAFE.t = 5; const f = player.inCar || player; SAFE.at = { x: f.x, y: f.y }; }
+  ddaTick(dt); eventTick(dt);
+  if (wanted > 0 && !CHECK.chase) flushSave(); // a police chase can be lost: save as it starts
+  CHECK.chase = wanted > 0; POL.peak = wanted > 0 ? Math.max(POL.peak || 0, wanted) : 0;
+  if (gameMode === 'daily') { dailyTick(dt); return; }
   if (player.dead || STORY.cut) return;
   CHECK.t += dt; if (CHECK.t >= CHECK.every) checkpoint();
 }
 function checkpoint() {
   if (money > CHECK.last) CHECK.earned += money - CHECK.last;
-  notify(`Checkpoint \u2014 $${CHECK.earned.toLocaleString('en-US')} earned.`); flushSave(); checkReset();
+  notify(`Checkpoint \u2014 $${CHECK.earned.toLocaleString('en-US')} earned.`);
+  PROG.dda.deaths = 0; award(30, 3); PROG.rolls++; const b = rollBonus(PROG.seed, PROG.rolls); if (b) giveBonus(b);
+  progStore(); flushSave(); checkReset();
 }
+
+// ---------- progress: rank, district control, car collection, unlocks ----------
+// pv.prog. A job is a passed mission, a cleared crew, a lost chase of 2+ stars, or a finished mystery call.
+const PROG = (() => {
+  const d = { v: SAVE_V, xp: 0, jobs: 0, control: [0, 0, 0, 0], cars: {}, seed: 0, rolls: 0, mystery: false, dda: { deaths: 0, aggr: 1, regen: 1, t3: 0, log: [] } };
+  const s = STORE.save('pv.prog') || {}, p = Object.assign({}, d, s); p.dda = Object.assign({}, d.dda, s.dda); if (!Array.isArray(p.control) || p.control.length !== 4) p.control = d.control;
+  if (!p.seed) p.seed = ((Date.now() ^ (performance.now() * 1000)) >>> 0) || 1; // one per save: rolls repeat for this save and nobody can guess them
+  return p;
+})();
+function progStore() { STORE.set('pv.prog', PROG); }
+const UNLOCKS = [[0, 'sedan'], [1, 'hatch'], [2, 'pickup'], [4, 'muscle'], [6, 'suv'], [9, 'sport'], [12, 'taxi'], [16, 'van'], [20, 'police'], [26, 'swat']]; // jobs needed, car
+const AREAS = ['Downtown', 'Uptown', 'Suburbs', 'Coast'];
+function carName(t) { const n = CT[t].name; return /^(SUV|SWAT)/.test(n) ? n : n.toLowerCase(); }
+function rankOf(xp) { let r = 1, need = 150, base = 0; while (xp >= base + need) { base += need; r++; need += 100; } return { r, left: base + need - xp, k: (xp - base) / need }; }
+function isUnlocked(t) { const u = UNLOCKS.find(q => q[1] === t); return !!u && PROG.jobs >= u[0]; }
+function nextUnlock() { const u = UNLOCKS.find(q => q[0] > PROG.jobs); if (!u) return null; const n = u[0] - PROG.jobs; return { text: `${n} more job${n > 1 ? 's' : ''} to unlock the ${carName(u[1])}`, k: PROG.jobs / u[0] }; }
+function award(xp, ctl) {
+  const a = rankOf(PROG.xp).r; PROG.xp += xp; const b = rankOf(PROG.xp).r, f = player.inCar || player, d = coastal(f.x) ? 3 : distAt(f.x, f.y);
+  PROG.control[d] = Math.min(100, PROG.control[d] + ctl);
+  if (b > a) { money += 50 * b; notify(`Rank ${b} \u00b7 +$${50 * b}`); }
+}
+function jobDone(name, xp) {
+  if (name) notify(name); PROG.jobs++; award(xp || 100, 10);
+  for (const u of UNLOCKS) if (u[0] === PROG.jobs) notify(`Unlocked: ${CT[u[1]].name} \u00b7 call it from the pause menu`);
+  progStore(); saveSoon();
+}
+function gotCar(t) { if (PROG.cars[t]) return; PROG.cars[t] = 1; award(40, 4); notify(`New car: ${CT[t].name} (${Object.keys(PROG.cars).length}/${Object.keys(CT).length})`); progStore(); saveSoon(); }
+// parks a car of this type on clear ground close to the player
+function parkNear(type) {
+  const f = player.inCar || player;
+  for (let r = 80; r <= 240; r += 20) for (let k = 0; k < 16; k++) {
+    const x = f.x + Math.cos(k * TAU / 16) * r, y = f.y + Math.sin(k * TAU / 16) * r, w = worldPush(x, y, 30);
+    if (hyp(w[0], w[1]) > 0.5 || !los(f.x, f.y, x, y) || cars.some(c => hyp(c.x - x, c.y - y) < 66)) continue;
+    const c = makeCar(type, x, y, Math.abs(x - XS[nearIdx(XS, x)]) < Math.abs(y - YS[nearIdx(YS, y)]) ? PI / 2 : 0, { parked: true }); c.temp = false; return c;
+  }
+  return null;
+}
+function deliverCar(type) { // from the collection grid
+  if (!isUnlocked(type) || wanted > 0 || player.seq || player.dead) return false;
+  if (!parkNear(type)) return false; notify(`Your ${carName(type)} is parked nearby`); return true;
+}
+// the one thing to aim for next, and how close it is: a mission objective, a chapter, or an unlock
+function nextGoal() {
+  if (started && gameMode === 'daily') return dailyGoal();
+  const story = started ? gameMode === 'story' : savedMode() === 'story';
+  if (story) {
+    const sv = started ? STORY.save : STORE.save('pv.story') || {}, done = MISSIONS.filter((m, i) => sv.done && sv.done[i]).length;
+    const at = started ? STORY.M && { idx: STORY.M.idx, step: Math.max(0, STORY.M.i) } : sv.cur, m = at && MISSIONS[at.idx];
+    if (m && m.steps[at.step]) return { text: started && STORY.objective() || m.steps[at.step].text || m.title, k: at.step / m.steps.length };
+    const n = MISSIONS.findIndex((q, i) => !(sv.done && sv.done[i])); if (n >= 0) return { text: `Chapter ${n + 1}, ${MISSIONS[n].title}`, k: done / MISSIONS.length };
+  }
+  const u = nextUnlock(); if (u) return u;
+  const r = rankOf(PROG.xp); return { text: `${r.left} XP to rank ${r.r + 1}`, k: r.k };
+}
+
+// ---------- checkpoint bonus ----------
+// One checkpoint in four pays a bonus. The roll depends only on the save's seed and the checkpoint's number.
+const BONUS = { chance: 0.25, table: [[0.45, 'cash'], [0.25, 'ammo'], [0.15, 'car'], [0.15, 'mystery']], cash: [100, 150, 200, 250, 300, 400], cars: ['sport', 'muscle', 'suv'] };
+function rollBonus(seed, n) {
+  const r = mulberry32((seed ^ Math.imul(n, 0x9E3779B1)) >>> 0); if (r() >= BONUS.chance) return null;
+  let q = r(), kind = 'cash'; for (const [w, k] of BONUS.table) { if (q < w) { kind = k; break; } q -= w; }
+  const of = a => a[Math.floor(r() * a.length)];
+  return kind === 'cash' ? { kind, n: of(BONUS.cash) } : kind === 'ammo' ? { kind, n: 2 } : kind === 'car' ? { kind, type: of(BONUS.cars) } : { kind };
+}
+function giveBonus(b) {
+  const cash = n => { money += n; notify(`Bonus: $${n}`); };
+  if (b.kind === 'cash') cash(b.n);
+  else if (b.kind === 'ammo') { const k = player.cur >= 0 ? player.cur : player.owned.indexOf(true); if (k < 0) { cash(150); return; } const a = player.ammo[k], w = WEAP[k]; a.res = Math.min(Math.max(a.res, w.res), a.res + w.mag * b.n); notify(`Bonus: ammo for the ${w.name}`); }
+  else if (b.kind === 'car') { if (parkNear(b.type)) notify(`Bonus: a ${carName(b.type)} is parked nearby`); else cash(200); }
+  else { PROG.mystery = true; notify('Bonus: someone will call you next time you play'); }
+}
+// the mystery call: a short, timed pick-up at the start of the next session. Missing it costs nothing.
+const EVENT = { wait: 0, p: null, t: 0 };
+function eventTick(dt) {
+  if (STORY.M || STORY.cut || player.dead || gameMode === 'daily') return;
+  if (EVENT.wait > 0) { if (wanted > 0) return; EVENT.wait -= dt; if (EVENT.wait <= 0) startEvent(); return; }
+  const p = EVENT.p; if (!p) return;
+  if (p.got) { EVENT.p = null; WAYPOINT = null; money += p.pay; notify(`Mystery call: +$${p.pay}`); jobDone(null, 120); return; }
+  EVENT.t -= dt; if (EVENT.t <= 0) { const i = pickups.indexOf(p); if (i >= 0) pickups.splice(i, 1); EVENT.p = null; WAYPOINT = null; notify('The caller hung up. Maybe next time.'); }
+}
+function startEvent() {
+  const r = mulberry32((PROG.seed ^ Math.imul(PROG.rolls + 7, 0x85EBCA6B)) >>> 0), f = player.inCar || player; PROG.mystery = false; progStore();
+  for (let k = 0; k < 40; k++) {
+    const a = r() * TAU, d = 600 + r() * 600, g = openGround(f.x + Math.cos(a) * d, f.y + Math.sin(a) * d); if (!g) continue;
+    EVENT.p = { x: g.x, y: g.y, type: 'pkg', label: 'package', t: 0, pay: 300 + 50 * Math.floor(r() * 5) }; EVENT.t = 150; pickups.push(EVENT.p); WAYPOINT = { x: g.x, y: g.y };
+    notify('Mystery call: grab the package before the line goes dead'); return;
+  }
+}
+
+// ---------- dynamic difficulty ----------
+// Three knock-outs in a row (no checkpoint between them) ease the police and speed up healing; five minutes at 3+ stars
+// makes the police a little sharper. Capped both ways, kept in the save, logged to the console, never shown to the player.
+const DDA = { deaths: 3, down: 0.12, up: 0.1, min: 0.76, max: 1.3, regenMax: 1.24, hold: 300 };
+function ddaAggr() { return gameMode === 'daily' ? 1 : PROG.dda.aggr; } // the daily run is the same for everyone
+function ddaRegen() { return gameMode === 'daily' ? 1 : PROG.dda.regen; }
+function ddaSet(why, aggr, regen) {
+  const D = PROG.dda; D.aggr = Math.round(clamp(aggr, DDA.min, DDA.max) * 100) / 100; D.regen = Math.round(clamp(regen, 1, DDA.regenMax) * 100) / 100;
+  D.log.push([new Date().toISOString().slice(0, 16), why, D.aggr, D.regen]); if (D.log.length > 40) D.log.shift();
+  console.log(`[dda] ${why}: aggression ${D.aggr}, regen ${D.regen}`); progStore();
+}
+function ddaKO() { const D = PROG.dda; if (gameMode === 'daily') return; D.t3 = 0; if (++D.deaths >= DDA.deaths) { D.deaths = 0; ddaSet('3 knock-outs', D.aggr - DDA.down, D.regen + DDA.down); } }
+function ddaTick(dt) { const D = PROG.dda; if (gameMode === 'daily' || player.dead || wanted < 3) { D.t3 = 0; return; } D.t3 += dt; if (D.t3 >= DDA.hold) { D.t3 = 0; ddaSet('5 min at 3+ stars', D.aggr + DDA.up, D.regen); } }
+
+// ---------- daily run ----------
+// One run a day that starts the same for everybody: the date seeds the start point, the parked cars, the traffic and the people.
+// The city itself never changes. Five minutes or one knock-out; the best run of the day stays on this device.
+const DAILY = { force: null, len: 300, t: 0, stars: 0, cash: 0, last: 0, over: true, day: '' };
+function dayKey() { if (DAILY.force) return DAILY.force; const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; }
+function daySeed(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h >>> 0; }
+function withSeed(seed, fn) { const r = Math.random; Math.random = mulberry32(seed); try { return fn(); } finally { Math.random = r; } }
+function dailyStart() {
+  let g = null; for (let k = 0; k < 20 && !g; k++) g = openGround(XS[ri(1, NX - 2)] + PO, YS[ri(1, NY - 2)] + PO);
+  g = g || SPAWN; player.x = g.x; player.y = g.y; player.a = 0; cam.x = g.x; cam.y = g.y; cam.zoom = 1.3;
+  money = 0; moneyShown = 0; player.owned[0] = true; player.ammo[0] = { mag: WEAP[0].mag, res: WEAP[0].mag * 2 }; STORY.end();
+  Object.assign(DAILY, { t: 0, stars: 0, cash: 0, last: 0, over: false, day: dayKey() });
+}
+function dailyScore() { return DAILY.stars * 1000 + DAILY.cash + Math.floor(DAILY.t) * 5; }
+function dailyBest() { const d = STORE.get('pv.daily', null); return d && d.day === dayKey() && d.best ? d.best : null; }
+function dailyTick(dt) {
+  if (DAILY.over) return; DAILY.stars = Math.max(DAILY.stars, wanted); if (money > DAILY.last) DAILY.cash += money - DAILY.last; DAILY.last = money;
+  if (!player.dead) { DAILY.t += dt; if (DAILY.t >= DAILY.len) dailyEnd(); }
+}
+function dailyCommit() {
+  if (DAILY.over) return; DAILY.over = true; const b = dailyBest(), s = dailyScore(); DAILY.isBest = !b || s > b.score;
+  if (DAILY.isBest) STORE.set('pv.daily', { v: SAVE_V, day: DAILY.day, best: { score: s, stars: DAILY.stars, cash: DAILY.cash, time: Math.floor(DAILY.t) } });
+}
+function dailyEnd() { if (gameMode !== 'daily' || DAILY.over) return; dailyCommit(); paused = true; audioPause(true); touchReset(); mouse.down = false; showUI('daily', 'daily'); }
+function mmss(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function dailyText() { return `I reached ${DAILY.stars} star${DAILY.stars === 1 ? '' : 's'} in Port Valor \u2014 beat it. Daily run ${DAILY.day}: ${dailyScore().toLocaleString('en-US')} points, $${DAILY.cash.toLocaleString('en-US')} earned, ${mmss(DAILY.t)} survived.`; }
+function dailyGoal() { const b = dailyBest(), s = dailyScore(); return b && !DAILY.over && s < b.score ? { text: `${(b.score - s).toLocaleString('en-US')} points to beat today's best`, k: s / b.score } : { text: `${mmss(DAILY.len - DAILY.t)} left on the daily run`, k: DAILY.t / DAILY.len }; }
 // read a saved free-roam loadout; anything missing or malformed falls back to unarmed
 function loadFreeLoadout(fr) {
   player.owned = WEAP.map((w, i) => !!(fr && Array.isArray(fr.owned) && fr.owned[i] === true));

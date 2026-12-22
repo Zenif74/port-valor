@@ -438,11 +438,18 @@ function drawDiscreet(T) {
   if (fmap.open) { drawFullMap(); return; }
   if (!T && !player.dead) { ctx.fillStyle = 'rgba(255,255,255,.8)'; circ(ctx, mouse.x, mouse.y, 2); ctx.fill(); }
 }
+// under the money and stars: how close the next unlock (or the day's best) is
+function drawNext() {
+  if (STORY.M) return; const g = gameMode === 'daily' ? dailyGoal() : nextUnlock(); if (!g) return;
+  const w = 150, x = VW - 24, y = 206; ctx.font = 'bold 12px system-ui, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(g.text, x, y); ctx.fillStyle = '#fff'; ctx.fillText(g.text, x, y);
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - w, y + 6, w, 7); ctx.fillStyle = '#f2a83a'; ctx.fillRect(x - w + 1, y + 7, (w - 2) * clamp(g.k, 0, 1), 5);
+}
 function drawHUD() {
   const T = touchOn();
   if (STORY.cut) { drawStoryHUD(); return; }
   if (SET.discreet) { drawDiscreet(T); return; }
-  drawMinimap(); drawWeaponPanel(); drawPauseBtn();
+  drawMinimap(); drawWeaponPanel(); drawPauseBtn(); drawNext();
   // location: bottom-right on desktop, under the minimap on touch
   const f = player.inCar || player, dname = areaName(f.x, f.y);
   if (dname !== areaLabel.text) { areaLabel.text = dname; areaLabel.t = 4; }

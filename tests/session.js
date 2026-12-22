@@ -69,7 +69,7 @@ const pick = r => Object.fromEntries(Object.entries(r).slice(0, 12));
         return { every: CHECK.every, toast: notices.map(n => n.t), t: CHECK.t, playing: started && !paused && gameTime > g, saved: STORE.get('pv.free').money };
       });
       T.ok('checkpoint interval is 2 to 3 minutes', r.every >= 120 && r.every <= 180, r.every);
-      T.ok('checkpoint shows the toast, saves, and does not stop play', r.toast.includes('Checkpoint — $340 earned.') && r.t < 1 && r.playing && r.saved === 590, r);
+      T.ok('checkpoint shows the toast, saves, and does not stop play', r.toast.includes('Checkpoint — $340 earned.') && r.t < 1 && r.playing && r.saved >= 590, r); // a bonus may add to it
       const q = await p.evaluate(async () => { const w = ms => new Promise(r => setTimeout(r, ms)); CHECK.t = 50; openPause(); await w(400); const a = CHECK.t; closePause(); return a; });
       T.ok('paused time does not count', q === 50, q);
     }),

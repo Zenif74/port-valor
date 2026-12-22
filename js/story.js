@@ -128,7 +128,7 @@ function hangoutTick(dt) {
     if (!H.spots) H.spots = hangoutSpots(H);
     if (H.cool > 0) H.cool -= dt;
     const had = H.members.length; H.members = H.members.filter(p => peds.indexOf(p) >= 0);
-    if (had && H.members.length && H.members.every(p => p.dead)) { H.cool = GANGC.respawn; H.members = []; continue; }
+    if (had && H.members.length && H.members.every(p => p.dead)) { H.cool = GANGC.respawn; H.members = []; jobDone('Crew cleared out'); continue; }
     if (H.members.length || H.cool > 0) continue;
     const d = hyp(f.x - H.x, f.y - H.y);
     if (d > GANGC.spawnR || d < GANGC.minR || onScreen(H.x, H.y, 120)) continue;
@@ -260,7 +260,7 @@ const STORY = {
   checkpointStep(M) {
     const p = posSnap(); M.cp = { idx: M.idx, step: M.i, x: p.x, y: p.y, a: p.a, car: p.car, stars: wanted, drop: M.drop };
     const own = player.inCar && Object.keys(M.cars).find(q => M.cars[q] === player.inCar); if (own && M.cp.car) M.cp.car.key = own;
-    this.save.cur = M.cp; saveSoon();
+    this.save.cur = M.cp; if (['gang', 'chase', 'lose'].includes(M.s.t)) flushSave(); else saveSoon(); // saved at once before anything that can be lost
   },
   nextStep() {
     const M = this.M;
@@ -290,7 +290,7 @@ const STORY = {
       if (def.ending) { this.playCut(def.ending, { x: player.x, y: player.y }, () => { this.banner = { text: 'PORT VALOR', sub: 'Story complete', col: '#f2a83a', t: 4.5 }; }); }
       const n = this.next(); if (n >= 0) { this.setOffer(n); notify(`New chapter: ${MISSIONS[n].title} · find ${CAST[MISSIONS[n].who].name[0] + CAST[MISSIONS[n].who].name.slice(1).toLowerCase()} on the map`); } else this.offer = -1;
     } };
-    SND.passed(); this.say(def.outro); this.persist(); checkpoint();
+    SND.passed(); this.say(def.outro); this.persist(); jobDone(null, first ? 300 : 80); checkpoint();
   },
   fail(reason) {
     const M = this.M; if (!M) return; this.cleanup(); this.M = null; this.cut = null;
@@ -513,7 +513,7 @@ function wrapText(text, maxW) {
 }
 function drawStoryHUD() {
   if (STORY.cut) { drawCut(); return; }
-  const base = touchOn() ? VH - stickR() * 2 - 70 : VH - 96;
+  const base = !touchOn() ? VH - 96 : oneHand() ? Math.max(200, VH - onePad().h - 34) : VH - stickR() * 2 - 70;
   // subtitles
   if (STORY.subs.length) {
     const s = STORY.subs[0], who = CAST[s.who];

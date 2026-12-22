@@ -211,11 +211,11 @@ function updateWanted(dt) {
   if (wanted === 0) return;
   seenT += dt;
   const need = POLICE.lose[wanted];
-  if (seenT > need) { clearWanted(); notify('Lost the cops'); return; }
+  if (seenT > need) { const pk = POL.peak; clearWanted(); notify('Lost the cops'); if (pk >= 2) jobDone('Got away clean'); return; }
   // dispatch
   dispatchT -= dt;
   if (dispatchT <= 0) {
-    dispatchT = POLICE.dispatchEvery;
+    dispatchT = POLICE.dispatchEvery / ddaAggr();
     const want = POLICE.units[wanted]; let n = 0;
     for (const c of cars) if (c.ai && c.ai.mode === 'pursuit' && c.driver && !c.wreck) n++;
     let foot = 0; for (const p of peds) if (p.isCop && !p.dead && p.state === 'cop') foot++;
@@ -262,7 +262,7 @@ function deployCops(c) {
 }
 function copShoot(p, tx, ty) {
   const ox = p.x + Math.cos(p.a) * 14, oy = p.y + Math.sin(p.a) * 14;
-  const spread = Math.max(0.05, 0.17 - wanted * 0.018);
+  const spread = Math.max(0.05, 0.17 - wanted * 0.018) / ddaAggr();
   fireRay(ox, oy, Math.atan2(ty - oy, tx - ox) + (Math.random() - 0.5) * 2 * spread, 750, p.swat ? 9 : 7, p);
   addP('flash', ox, oy, 0, 0, 0.05, 0.05, 9, 0, 0, p.a);
   SND.copShot(ox, oy);
@@ -296,7 +296,7 @@ function copAI(p, dt) {
     if (p.cool <= 0 && Math.abs(wrapA(Math.atan2(dy, dx) - p.a)) < 0.3) {
       copShoot(p, tx, ty);
       if (p.swat) { p.burst = (p.burst || 0) + 1; p.cool = p.burst >= 3 ? rand(0.8, 1.3) : 0.11; if (p.burst >= 3) p.burst = 0; }
-      else p.cool = rand(0.7, 1.3) / (1 + wanted * 0.15);
+      else p.cool = rand(0.7, 1.3) / ((1 + wanted * 0.15) * ddaAggr());
     }
   } else {
     const lx = lastKnown.x - p.x, ly = lastKnown.y - p.y, dd = hyp(lx, ly);
