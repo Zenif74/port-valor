@@ -838,8 +838,9 @@ The earlier list above still applies. Added by pass 2, all measured in desktop C
 Every script in `tests/` run in turn on the final build (desktop Chromium, auto preset unless noted). All
 exited 0 with no page errors.
 
-- **regression.js 8/8** (fists and wheel, hijack and bail, traffic and chases, full map, story steps,
-  radio flow 6, gun store, saves).
+- **regression.js 8/8**: story Begin and intro cutscene; hijack, drive, bail out, recover; punch, cash
+  pickup, buy and equip a gun; full map and waypoint; weapon wheel, reload, drive-by; radio stations,
+  pursuit and resume; volume sliders; saves survive a reload.
 - **determinism.js** unchanged since Phase 6: walk −97797518, drive −1486231202 (ends 4353, 2891),
   crash −1746350470.
 - **handling, peds, street, traffic, police:** pass with the Phase 1–4 behaviour (witness star after
