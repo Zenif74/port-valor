@@ -165,7 +165,7 @@ function runSeq(dt) {
       for (let i = 0; i < hits.length; i++) if (S.punches === i && S.t >= hits[i]) {
         S.punches++; SND.punch(d.x, d.y); camKick(4); d.snap = 0.12;
         addP('impact', d.x, d.y, 0, 0, 0.2, 0.2, 9);
-        if (Math.random() < 0.6) bleed(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
+        if (Math.random() < 0.6) puff(d.x, d.y, Math.cos(c.a - PI / 2), Math.sin(c.a - PI / 2), 3);
         d.hp -= 8;
       }
       if (d.snap > 0) d.snap -= dt;
@@ -260,7 +260,7 @@ function handleShooting(dt) {
 // "aim held" (pass 2): desktop = right mouse button held, or the left button while firing, or just after a shot;
 // touch = the aim stick past its 0.18 dead zone. Peds react to a gun aimed at them only while this is true.
 function aimHeld() {
-  if (touchOn()) return !!(TC.aim.on && TC.aim.mag > 0.18);
+  if (touchOn()) return !!(TC.aim.on && TC.aim.mag > 0.18) || TC.tapUntil > performance.now();
   return !!(mouse.aim || mouse.down || player.aimT > 0);
 }
 function updatePlayer(dt) {
@@ -271,7 +271,7 @@ function updatePlayer(dt) {
   P.fireCool -= dt; if (P.reloadT > 0) { P.reloadT -= dt; if (P.reloadT <= 0) { P.reloadT = 0; finishReload(); } }
   for (let k = 1; k <= 4; k++) if (keysPressed['Digit' + k]) selectWeapon(k - 1);
   if (keysPressed.Digit0 || (keysPressed.Backquote && !keys.ShiftLeft && !keys.ShiftRight)) selectWeapon(-1); // Shift+` is ~, the teacher screen
-  if (keysPressed.KeyM) setMuted(!muted);
+  if (keysPressed.KeyM) soundOn(!SET.sound || muted);
   if (keysPressed.KeyQ) cycleStation();
   if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
   if (P.seq) { runSeq(dt); return; }
@@ -282,7 +282,9 @@ function updatePlayer(dt) {
     const up = keys.KeyW || keys.ArrowUp, dn = keys.KeyS || keys.ArrowDown, lf = keys.KeyA || keys.ArrowLeft, rt = keys.KeyD || keys.ArrowRight;
     c.thr = (up ? 1 : 0) - (dn ? 1 : 0); c.brk = 0; c.hb = !!keys.Space;
     let ts = (rt ? 1 : 0) - (lf ? 1 : 0);
-    if (T && TM.on && TM.mag > 0.15 && !dn) { // point-to-drive: the car turns toward the stick direction
+    if (T && TC.one.on && oneHand()) { // one-hand: hold a side to drive that way, pull the thumb down to brake and reverse
+      const O = oneSteer(); ts = O.st; if (O.brake) c.thr = -1; else c.thr = 1;
+    } else if (T && TM.on && TM.mag > 0.15 && !dn) { // point-to-drive: the car turns toward the stick direction
       const da = wrapA(TM.a - c.a);
       if (c.tRev) { if (Math.abs(da) < 1.5 || c.speed > 80) c.tRev = false; } else if (Math.abs(da) > 2.25 && c.speed < 60) c.tRev = true;
       if (c.tRev) { c.thr = -Math.min(1, TM.mag * 1.2); ts = clamp(-wrapA(TM.a - c.a - PI) * 2.2, -1, 1); }
@@ -290,7 +292,7 @@ function updatePlayer(dt) {
     }
     steerInput(c, ts, dt);
     if (T) { const a = touchAim(c.x, c.y); if (a !== null) { mouse.wx = c.x + Math.cos(a) * 300; mouse.wy = c.y + Math.sin(a) * 300; } }
-    c.braking = (dn && c.speed > 20) || c.hb;
+    c.braking = ((dn || (T && c.thr < 0)) && c.speed > 20) || c.hb;
     P.x = c.x; P.y = c.y;
     if (keysPressed.KeyH) { SND.horn(c.x, c.y, c); alertPeds(c.x + Math.cos(c.a) * 80, c.y + Math.sin(c.a) * 80, 120, false, 'horn'); }
     if (c.isCop && keysPressed.KeyG) { c.siren = !c.siren; SND.ui(); }
@@ -476,7 +478,7 @@ function render() {
   drawHeli(cx, cy);
   drawMarkersOver(cx, cy);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (player.dead && started) { // desaturate the world while wasted (canvas blend; CSS filters are slow on iPad Safari)
+  if (player.dead && started) { // desaturate the world while knocked out (canvas blend; CSS filters are slow on iPad Safari)
     ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = `rgba(128,128,128,${clamp(wastedT * 1.5, 0, 1)})`; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over';
   }
   if (SET.discreet) { ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = 'rgba(128,128,128,.6)'; ctx.fillRect(0, 0, VW, VH); ctx.globalCompositeOperation = 'source-over'; } // muted colours
@@ -489,7 +491,7 @@ const PARK_FILL = 0.72;
 function spawnParked() { parkSpots.forEach((s, i) => { if (((i * 2654435761) >>> 0) % 1000 < PARK_FILL * 1000) makeCar(pick(['sedan', 'sedan', 'hatch', 'suv', 'suv', 'pickup', 'muscle', 'sport', 'van']), s.x, s.y, s.a, { parked: true }); }); }
 function resetWorld() {
   SAFE.at = null; shop.open = false; shop.store = null; fmap.open = false; fmap.cv = null; WAYPOINT = null;
-  for (const A of [peds, pickups, parts, tracers, floats, pools, skids, scorch, notices]) A.length = 0;
+  for (const A of [peds, pickups, parts, tracers, floats, skids, scorch, notices]) A.length = 0;
   cars.length = 0; spawnParked(); activeCars = [];
   wanted = 0; heat = 0; seenT = 0; starPulse = 0; dispatchT = 0; heli = null; heliT = 0;
   WIT.caller = null; WIT.cool = 0; POL.fired = false; POL.blockT = 0; for (const H of HANGOUTS) { H.members = []; H.cool = 0; }

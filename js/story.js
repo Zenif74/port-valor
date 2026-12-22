@@ -294,7 +294,7 @@ const STORY = {
   },
   fail(reason) {
     const M = this.M; if (!M) return; this.cleanup(); this.M = null; this.cut = null;
-    this.banner = { text: 'MISSION FAILED', sub: reason, col: '#e04848', t: 3.2 }; SND.failed();
+    this.banner = { text: 'MISSION FAILED', sub: reason, col: '#ffffff', t: 3.2 }; SND.failed();
     this.failInfo = { idx: M.idx, reason, cp: M.cp, t: player.dead ? 0.6 : 3.4 }; this.save.cur = null; saveSoon(); this.setOffer(this.save.done[M.idx] ? this.next() : M.idx); // a failed replay gives the marker back to the next chapter
   },
   retry(idx, cp) { // cp = a step checkpoint; without one the mission starts over at the contact
@@ -313,7 +313,7 @@ const STORY = {
     if (M.s.t === 'lose' && cp.stars > wanted) STEP.wanted.init(M, { n: clamp(cp.stars | 0, 0, 5) }); // the chase they still have to lose
     this.checkpointStep(M);
   },
-  onDeath() { if (this.M) this.fail('You died.'); },
+  onDeath() { if (this.M) this.fail('You were knocked out.'); },
   // Q2: replay a completed chapter from the full map. Same path as retry: stand at the contact, intro, then the steps.
   // pass() already pays 25% when save.done[idx] is set.
   replay(idx) {

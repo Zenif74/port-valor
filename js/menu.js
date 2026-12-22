@@ -55,6 +55,9 @@ function settingsPanel() {
   return `<h2>Settings</h2><p class="sub">Saved on this device.</p>
   <div class="row"><span>Graphics</span>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
   <p class="note" id="gNote">${gNote}</p>
+  <div class="row"><span>Sound</span>${seg('sound', [[false, 'Off'], [true, 'On']])}</div>
+  <div class="row"><span>Touch scheme</span>${seg('scheme', [['auto', 'Auto'], ['one', 'One-hand'], ['two', 'Two sticks']])}</div>
+  <p class="note">Auto uses One-hand on phones. One-hand: drag to walk, tap to shoot, swipe up to get in or out. In a car hold left, middle or right to drive, and pull down to brake.</p>
   <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}</div>
   <div class="row"><span>Discreet</span>${seg('discreet', [[false, 'Off'], [true, 'On']])}</div>
   <p class="note">Discreet hides the money, map and notices and mutes the colours. Esc, ~ or the page button switches to a notes page at any time.</p>
@@ -68,7 +71,12 @@ function settingsPanel() {
 }
 function helpPanel() {
   return `<h2>How to play</h2><p class="sub">Steal cars, run jobs, stay ahead of the police.</p><div class="cols">
-  <div><h3>Touch</h3><dl>
+  <div><h3>One-hand touch</h3><dl>
+  <dt>Drag</dt><dd>Walk. Drag further to sprint.</dd>
+  <dt>Tap</dt><dd>Punch or shoot. The aim finds the nearest threat.</dd>
+  <dt>Swipe up</dt><dd>Get in, take a car, get out, or enter a gun store.</dd>
+  <dt>In a car</dt><dd>Hold left, middle or right to drive. Pull down to brake and reverse.</dd></dl></div>
+  <div><h3>Two sticks</h3><dl>
   <dt>Left thumb</dt><dd>Move. Push fully to sprint. In a car, point where you want to drive.</dd>
   <dt>Right thumb</dt><dd>Aim. Push past the dashed ring to fire. Aim assist locks onto threats.</dd>
   <dt>HIJACK</dt><dd>Appears near a car. Drags the driver out.</dd>
@@ -94,12 +102,13 @@ function helpPanel() {
   <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Free roam keeps its own cash and the guns you buy; story progress and money are saved separately. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>
   <p class="note">Music generated with Stable Audio 3. Powered by Stability AI (Stability AI Community License).</p>`;
 }
-function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); }
-function hideUI() { $('ui').classList.remove('on'); setPanel(null); }
+function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); soundOffer(); }
+function soundOffer() { $('snd').classList.toggle('on', !SET.sound && !SET.soundAsked && !started); } // offered once, on the first screen
+function hideUI() { $('ui').classList.remove('on'); $('snd').classList.remove('on'); setPanel(null); }
 
 // ---------- game flow ----------
 function startGame(mode, idx, resume) { // resume: go back to the saved place (and mission step) instead of the mode's start
-  initAudio(); hideUI(); resetWorld(); gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
+  wantAudio(); hideUI(); resetWorld(); if (!SET.soundAsked) { SET.soundAsked = true; saveSettings(); } gameMode = mode; started = true; paused = false; audioPause(false); touchReset();
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     const fr = STORE.save('pv.free'); // D1: free roam has its own wallet; absent or old saves start at $250
@@ -147,12 +156,14 @@ $('deskX').addEventListener('click', deskOff);
 // in full screen the browser keeps Esc for itself and only leaves full screen; treat that as the same request
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && started && !UI.fsOff) deskOn(); UI.fsOff = false; });
 $('again').addEventListener('click', retryNow);
+$('snd').addEventListener('click', () => { soundOn(true); SND.ui(); });
 
 $('ui').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; initAudio();
+  const b = e.target.closest('button'); if (!b) return; wantAudio();
   const segEl = b.closest('.seg');
   if (segEl) {
     const key = segEl.dataset.set; let v = b.dataset.v; if (v === 'true') v = true; else if (v === 'false') v = false;
+    if (key === 'sound') { soundOn(v); setPanel(UI.panel); return; }
     SET[key] = v; saveSettings(); SND.ui(); renderedPaused = false;
     if (key === 'gfx') { if (v === 'auto') setQuality(autoQuality()); else setQuality(v); }
     setPanel(UI.panel); return;

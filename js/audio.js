@@ -95,6 +95,10 @@ function applyVolumes() {
   B.music.gain.setTargetAtTime(SET.music * AUD.duck * (typeof MUS !== 'undefined' ? MUS.duck : 1), t, F.music);
 }
 function setMuted(m) { muted = m; applyVolumes(); }
+// Silent first: nothing in the game calls initAudio() unless the player has turned sound on, so a muted player never
+// gets an AudioContext and never downloads the music. Every caller below runs inside a tap or key press.
+function wantAudio() { if (SET.sound) initAudio(); }
+function soundOn(on) { SET.sound = !!on; SET.soundAsked = true; saveSettings(); if (on) initAudio(); setMuted(!on); if (typeof soundOffer === 'function') soundOffer(); }
 function audioPause(p) { AUD.paused = p; applyVolumes(); }
 function audioHush(h) { AUD.hush = h; applyVolumes(); } // the teacher screen: everything silent at once, menu music included
 

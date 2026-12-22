@@ -151,6 +151,6 @@ const pick = r => Object.fromEntries(Object.entries(r).slice(0, 12));
     }),
   ];
   const only = process.argv[2]; // optional group filter: node tests/session.js teacher
-  for (let i = 0; i < groups.length; i += 3) await Promise.all(groups.slice(i, i + 3).filter(g => !only || g.toString().includes(only)).map(g => g()));
+  for (let i = 0; i < groups.length; i += 5) await Promise.all(groups.slice(i, i + 5).filter(g => !only || g.toString().includes(only)).map(g => g()));
   T.done();
 })();
