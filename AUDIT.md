@@ -4,11 +4,32 @@ Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.
 
 > **This audit describes the baseline commit `c1c41fc`.** Sections 1–7 below are left as written, as the record of what the implementation started from. The game has since gone through phases 0–7 of the master implementation prompt (commits `ea12b3b` … `e73cdab` and a follow-up). The section right below summarises what changed; `DECISIONS.md` has every decision, measurement and deviation.
 
+## GitHub Pages subpath (2026-12-22)
+
+The game is served from https://zenif74.github.io/port-valor/, below the domain root, with a game hub above it. How the
+addresses map and why nothing was moved is in `DECISIONS.md` under "GitHub Pages migration".
+
+| What | Change |
+|---|---|
+| `js/menu.js` | Service worker registered as `./sw.js` with scope `./` |
+| `index.html` | Inline icon, so nothing is requested from the domain root |
+| `sw.js` | Checked: every cached path is relative; no fonts |
+| `js/touch.js`, `js/main.js` | A one-hand swipe up uses the car or shop in reach where the thumb went down |
+| `cover.jpg`, `.nojekyll` | Picture for the hub; Pages serves the files as they are |
+| Tests | `subpath.js` serves the game from `/port-valor/`, or checks the live site when given `https://zenif74.github.io/`; `hub.js` checks the live hub, or a local copy when given its folder |
+
+**Remaining absolute paths: none** in the page, scripts or service worker; `subpath.js` fails if one appears. The only
+absolute address is the optional Google Font. There is no CSS file, `<base>` tag or PWA manifest.
+
+**Checked live:** no 404 and no console error on either page, the hub link opens `/port-valor/`, the service worker is
+limited to `/port-valor/`, its cache holds the page and 11 scripts, and the game reloads offline. Checked in desktop
+Chromium only; a real iPad, phone and Chromebook are still untested.
+
 ## Classroom retention pass (2026-12-22)
 
 For students playing in class on iPads, phones and Chromebooks. Still 11 JS files, no build step and no new dependencies;
 `sw.js` is new at the root. Defaults, reward table, caps and measurements are in `DECISIONS.md` under "Classroom
-retention decisions". On branch `claude/project-thread-wmom8s`; **not deployed**.
+retention decisions". Live at https://zenif74.github.io/port-valor/ since 2026-12-22.
 
 | Area | What changed | Tests |
 |---|---|---|
@@ -24,7 +45,7 @@ retention decisions". On branch `claude/project-thread-wmom8s`; **not deployed**
 
 **Still open**
 - Nothing was tried on a real iPad, phone or Chromebook: touch feel, Safari's service worker and range requests, and real frame rate and battery are unverified.
-- Offline support starts working only after a deploy. Run `node tests/offline.js --stamp` first; `sw.js` must be uploaded with the page.
+- Every deploy that changes the page or scripts needs `node tests/offline.js --stamp` first, or returning players keep the cached version.
 - In full screen the browser keeps the first Esc for itself; the game treats leaving full screen as the teacher screen. iPad Safari has no Esc key without a keyboard, so there it is the page button.
 - The daily run starts the same for everyone, but traffic and people then react live, so two runs are not identical.
 - Some story lines still talk about killing. The pass covered pictures, not dialogue.

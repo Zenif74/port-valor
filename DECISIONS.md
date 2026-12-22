@@ -931,3 +931,17 @@ Frame time, `bench.js`, 100 frames a spot, 95% / 90% trimmed ms:
 | This build, School | 0.911 / 0.884 | 0.845 / 0.598 | 0.660 / 0.644 | 0.478 / 0.459 |
 
 The 95% uptown figure moves with a few slow map-drawing frames; the 90% figures are level with the previous build. The sound bank number left open by pass 2 is settled by the third row.
+
+# GitHub Pages migration (2026-12-22)
+
+- **Live:** the hub at https://zenif74.github.io/ and the game at https://zenif74.github.io/port-valor/.
+- **How the addresses map.** GitHub serves a repository named `zenif74.github.io` (a user site) at the domain root, and any other repository with Pages on (a project site) under its own name. This repository, `port-valor`, is a project site: its root was already published at `/port-valor/` from `master`. So the game stays at the root of this repository and the old copy was updated in place.
+- **No `port-valor/` folder.** The brief asked for the game in a `port-valor/` folder with the hub at the root. In this repository that would have put the hub at `/port-valor/` and the game at `/port-valor/port-valor/`. Dominic then made clear that the existing link should simply be updated, so nothing was moved or renamed.
+- **Hub.** Its own repository, [zenif74.github.io](https://github.com/Zenif74/zenif74.github.io), created for this: `index.html`, `games.js` (`{ title, category, path }`, optional `cover` and `about`), `app.js`, `styles.css`. No framework, no web font. A new game is one line in `games.js` plus a folder there, or its own repository with Pages on. Never add a `port-valor` folder to the hub repository, because this repository owns that address.
+- **Branch.** The brief says "main"; the default branch here is `master`, and it was kept. A push to `master` publishes the game within a minute or two. Pages serves the branch as it is (`.nojekyll`), so the docs, tests and screenshots are reachable too, as they already were in the public repository.
+- **Subpath.** The page, scripts and music already used relative paths. The service worker is now registered as `./sw.js` with scope `./`, and its list is relative to `sw.js`. No `<base>` tag. There is no PWA manifest in the project, so there was no `start_url`, scope or icon path to change, and none was added. The page has its own inline icon, so browsers do not ask the domain root for `/favicon.ico`.
+- **Saves.** Keys start with `pv.` and do not depend on the path. They belong to the domain: players of the old copy on github.io keep their save (it is migrated), players of port-valor.pages.dev start fresh. Every game on the hub shares one storage area, so each game needs its own key prefix, and its own cache prefix if it has a service worker (this one deletes only `pv-` caches).
+- **Before a push to `master` that changes the page or scripts:** `node tests/offline.js --stamp`. Without it, returning players keep the cached version.
+- **Cloudflare** (port-valor.pages.dev) was left as it is, on the version before the classroom pass.
+- **One-hand fix found on the way.** A swipe up walks the player a few steps before it registers, which could carry them out of reach of the car. It now uses the car or shop in reach where the thumb went down.
+- **Open:** story text still contains "kill" language after the no-gore pass, which covered visuals only.
