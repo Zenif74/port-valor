@@ -24,7 +24,7 @@ const groups = {
     const r = await p.evaluate(async () => {
       const w = ms => new Promise(r => setTimeout(r, ms)); PROG.jobs = 3; const x0 = PROG.xp, c0 = PROG.control[0]; notices.length = 0; jobDone('Test job'); const msg = notices.map(n => n.t); await w(700);
       const saved = STORE.get('pv.prog'); const n = cars.length; const ok = deliverCar('muscle'); const c = cars[cars.length - 1]; const locked = deliverCar('swat');
-      const d = hyp(c.x - player.x, c.y - player.y); player.seq = null; startEnter(c); player.x = l2w(c, doorLocal(c).x, doorLocal(c).y).x; player.y = l2w(c, doorLocal(c).x, doorLocal(c).y).y; await w(1800);
+      const d = hyp(c.x - player.x, c.y - player.y); player.seq = null; startEnter(c); player.x = l2w(c, doorLocal(c).x, doorLocal(c).y).x; player.y = l2w(c, doorLocal(c).x, doorLocal(c).y).y; for (let k = 0; k < 80 && player.inCar !== c || player.seq; k++) await w(100);
       return { msg, xp: PROG.xp > x0, ctl: PROG.control[0] > c0, saved: saved && saved.jobs, ok, type: c.type, d, grew: cars.length > n, locked, got: !!PROG.cars.muscle, blocked: inBuilding(c.x, c.y, 0) };
     });
     T.ok('the job that reaches a threshold announces the car', r.msg.some(m => /unlocked.*muscle car/i.test(m)), r.msg);
