@@ -13,7 +13,9 @@ const REACH = 430; // px from the bottom corner of the thumb's side: a comfortab
       const cdp = await H.ctx.newCDPSession(p);
       const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 1 })) });
       const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await wait(p, 40); await touch('touchEnd', []); };
-      const flick = async (x, y, dy) => { await touch('touchStart', [[x, y]]); for (let k = 1; k <= 3; k++) { await wait(p, 16); await touch('touchMove', [[x, y + dy * k / 3]]); } await touch('touchEnd', []); };
+      const flick1 = async (x, y, dy) => { await touch('touchStart', [[x, y]]); for (let k = 1; k <= 3; k++) { await wait(p, 16); await touch('touchMove', [[x, y + dy * k / 3]]); } await touch('touchEnd', []); };
+      // on a busy machine the simulated swipe can take longer than a swipe may (then it is a drag): put things back and send it again
+      const flick = async (x, y, dy, reset) => { for (let n = 0; n < 6; n++) { if (reset) { await reset(); await wait(p, 200); } const t = Date.now(); await flick1(x, y, dy); if (Date.now() - t < 250) return; await wait(p, 300); } };
       await p.evaluate(() => { startGame('free'); }); await wait(p, 300);
       T.ok(`${tag}: One-hand is the default only on phones`, await p.evaluate(() => oneHand()) === phone);
       await p.evaluate(() => { SET.scheme = 'one'; }); await wait(p, 100);
@@ -35,8 +37,8 @@ const REACH = 430; // px from the bottom corner of the thumb's side: a comfortab
       const rb = g.btns.find(b => b[0] === 'reload'); await wait(p, 300); await tap(rb[1], rb[2]); await wait(p, 100);
       T.ok(`${tag}: the reload button reloads`, await p.evaluate(() => player.reloadT > 0 || player.ammo[0].mag === 17));
       // swipe up enters, zones steer, swipe down brakes, swipe up leaves
-      await p.evaluate(() => { peds.length = 0; clearWanted(); const c = makeCar('sedan', player.x, player.y + 34, 0, { parked: true }); window.__c = c; player.x = XS[4]; player.y = YS[5] + 160; c.x = player.x; c.y = player.y + 34; activeCars.push(c); cam.x = player.x; cam.y = player.y; for (const q of cars) if (q !== c && hyp(q.x - c.x, q.y - c.y) < 700) q.x = -9000; }); await wait(p, 200);
-      await flick(mx, my, -90); await wait(p, 1900);
+      const beside = () => p.evaluate(() => { peds.length = 0; clearWanted(); const c = window.__c || makeCar('sedan', player.x, player.y + 34, 0, { parked: true }); window.__c = c; player.x = XS[4]; player.y = YS[5] + 160; c.x = player.x; c.y = player.y + 34; if (!activeCars.includes(c)) activeCars.push(c); cam.x = player.x; cam.y = player.y; for (const q of cars) if (q !== c && hyp(q.x - c.x, q.y - c.y) < 700) q.x = -9000; });
+      await flick(mx, my, -90, beside); await wait(p, 1900);
       const in1 = await p.evaluate(() => ({ in: player.inCar === window.__c, seq: player.seq && player.seq.phase, d: Math.round(hyp(player.x - __c.x, player.y - __c.y)), dead: player.dead, store: !!nearStore() })); T.ok(`${tag}: swiping up gets in a car`, in1.in, in1);
       const hold = async (fx, dy = 0) => { await p.evaluate(() => { const c = window.__c; c.x = XS[4]; c.y = YS[5] + 160; c.a = Math.PI / 2; c.vx = c.vy = c.speed = c.av = 0; }); const x = g.pad.x + g.pad.w * fx; await touch('touchStart', [[x, my - 20]]); await wait(p, 60); if (dy) await touch('touchMove', [[x, my - 20 + dy]]); await wait(p, 300); const r = await p.evaluate(() => ({ thr: __c.thr, st: __c.steer, sp: __c.speed })); await touch('touchEnd', []); await wait(p, 100); return r; };
       const L = await hold(0.08), M = await hold(0.5), R = await hold(0.92), B = await hold(0.5, 70);

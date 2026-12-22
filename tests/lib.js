@@ -82,4 +82,17 @@ function suite(name) {
   };
   return T;
 }
-module.exports = { CLEAN, suite, chromium, open, gfx, free, tp, timeFrames, frameStats, districtFrames, shot, median, SPOTS, BASE };
+// A static server that behaves like GitHub Pages: folders answer with index.html, a folder without its slash redirects, 404 otherwise.
+// mount: the folder of the site the files appear under, as a project repository does ('/port-valor/').
+function serve(root, mount = '/') {
+  const http = require('http'), fs = require('fs'), MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', m4a: 'audio/mp4', jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml' };
+  const socks = new Set(), srv = http.createServer((q, r) => {
+    const u = decodeURIComponent(q.url.split('?')[0]); let f = path.join(root, u.slice(mount.length - 1)); const end = (c, h, d) => { r.writeHead(c, h); r.end(d); };
+    if (u + '/' === mount) return end(301, { location: mount }); if (!u.startsWith(mount) || !f.startsWith(root)) return end(404, {}); try { if (fs.statSync(f).isDirectory()) { if (!u.endsWith('/')) return end(301, { location: u + '/' }); f = path.join(f, 'index.html'); } } catch (e) { return end(404, {}); }
+    fs.readFile(f, (e, d) => e ? end(404, {}) : end(200, { 'content-type': MIME[f.split('.').pop()] || 'text/plain' }, d));
+  });
+  srv.on('connection', s => { socks.add(s); s.on('close', () => socks.delete(s)); });
+  return new Promise(res => srv.listen(0, () => res({ url: `http://localhost:${srv.address().port}/`, close() { srv.close(); for (const s of socks) s.destroy(); } })));
+}
+
+module.exports = { serve, CLEAN, suite, chromium, open, gfx, free, tp, timeFrames, frameStats, districtFrames, shot, median, SPOTS, BASE };

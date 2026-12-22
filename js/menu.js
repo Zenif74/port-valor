@@ -269,4 +269,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) deskO
 showUI(savedMode() ? 'resume' : 'title');
 
 // offline support: only on the real site (or with ?sw=1 for tests), so local development never sees cached files
-try { if ('serviceWorker' in navigator && (location.protocol === 'https:' || /[?&]sw=1\b/.test(location.search))) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* not available: the game needs no worker */ }
+try { if ('serviceWorker' in navigator && (location.protocol === 'https:' || /[?&]sw=1\b/.test(location.search))) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {}); } catch (e) { /* not available: the game needs no worker */ }
