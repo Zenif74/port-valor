@@ -35,8 +35,8 @@ const groups = {
   jobs: () => T.page('jobs', {}, async p => {
     await free(p);
     const r = await p.evaluate(async () => {
-      const w = ms => new Promise(r => setTimeout(r, ms)); const out = {}; let j = PROG.jobs;
-      wanted = 2; heat = 4; POL.peak = 2; seenT = 999; await w(150); out.escape = PROG.jobs - j; j = PROG.jobs;
+      const w = ms => new Promise(r => setTimeout(r, ms)); const out = {}; let j = PROG.jobs; const alone = () => { for (let i = peds.length - 1; i >= 0; i--) if (peds[i].isCop) peds.splice(i, 1); for (const c of cars) if (c.isCop) c.x = -9000; }; alone(); // an officer in sight rightly keeps the chase going
+      wanted = 2; heat = 4; POL.peak = 2; seenT = 999; await w(150); out.escape = PROG.jobs - j; j = PROG.jobs; alone();
       wanted = 1; heat = 1; POL.peak = 1; seenT = 999; await w(150); out.one = PROG.jobs - j; j = PROG.jobs;
       const H = HANGOUTS[0]; const g = spawnGang(player.x + 60, player.y, 0, false); g.hangout = H; g.mission = false; g.free = true; H.members = [g]; g.dead = true; g.state = 'dead'; hangoutTick(0.016); out.crew = PROG.jobs - j; return out;
     });
