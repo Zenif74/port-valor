@@ -90,6 +90,8 @@ function settingsPanel() {
   <div class="row"><span>Touch scheme</span>${seg('scheme', [['auto', 'Auto'], ['one', 'One-hand'], ['two', 'Two sticks']])}</div>
   <p class="note">Auto uses One-hand on phones. One-hand: drag to walk, tap to shoot, swipe up to get in or out. In a car hold left, middle or right to drive, and pull down to brake.</p>
   <div class="row"><span>Touch controls</span>${seg('touch', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']])}</div>
+  <div class="row"><span>HUD</span>${seg('hud', [['minimal', 'Minimal'], ['standard', 'Standard'], ['full', 'Full']])}</div>
+  <p class="note">Minimal shows only your health, the stars and the edge of the minimap. Full adds numbers, your criminal profile and tools. V or the button with three lines switches while you play.</p>
   <div class="row"><span>Discreet</span>${seg('discreet', [[false, 'Off'], [true, 'On']])}</div>
   <p class="note">Discreet hides the money, map and notices and mutes the colours. Esc, ~ or the page button switches to a notes page at any time.</p>
   <div class="row"><span>Frame counter</span>${seg('fps', [[false, 'Off'], [true, 'FPS'], ['debug', 'Debug']])}</div>
@@ -117,7 +119,8 @@ function helpPanel() {
   <dt>DRIFT · BRAKE</dt><dd>Handbrake and brake or reverse.</dd>
   <dt>Weapon box</dt><dd>Tap it, then tap a weapon on the wheel.</dd>
   <dt>II</dt><dd>Pause, next to the minimap.</dd>
-  <dt>Page button</dt><dd>Under II: hides the game behind a notes page.</dd></dl></div>
+  <dt>Page button</dt><dd>Under II: hides the game behind a notes page.</dd>
+  <dt>Three lines</dt><dd>Under the page button: less or more on screen.</dd></dl></div>
   <div><h3>Keyboard and mouse</h3><dl>
   <dt>W A S D</dt><dd>Walk or drive. Shift sprints, Space is the handbrake.</dd>
   <dt>Mouse</dt><dd>Hold the right button to aim, click to shoot or punch. Aiming slows you to a walk. Drive-bys aim with the mouse.</dd>
@@ -127,6 +130,7 @@ function helpPanel() {
   <dt>0 · \`</dt><dd>Fists. You start unarmed; punches knock people down.</dd>
   <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
   <dt>H · G · Q</dt><dd>Horn, police siren, radio station (VALOR WAVE, K-PORT 104.5, HARBOR FM, off).</dd>
+  <dt>V</dt><dd>HUD: minimal, standard or full.</dd>
   <dt>+ − · M · P</dt><dd>Zoom, mute, pause.</dd>
   <dt>Esc · ~</dt><dd>Notes page: hides the game and freezes it. Again to come back.</dd>
   <dt>R after a loss</dt><dd>Retry at once.</dd></dl></div></div>

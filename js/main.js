@@ -284,6 +284,7 @@ function updatePlayer(dt) {
   if (keysPressed.Digit0 || (keysPressed.Backquote && !keys.ShiftLeft && !keys.ShiftRight)) selectWeapon(-1); // Shift+` is ~, the teacher screen
   if (keysPressed.KeyM) soundOn(!SET.sound || muted);
   if (keysPressed.KeyQ) cycleStation();
+  if (keysPressed.KeyV && !SET.discreet) cycleHud();
   if (STORY.cut) { P.vx = P.vy = 0; P.running = false; if (P.inCar) { const c = P.inCar; c.thr = 0; c.brk = 1; c.steer *= 0.9; c.hb = false; P.x = c.x; P.y = c.y; } else { P.pose = null; animPed(P, dt, false); } return; }
   if (P.seq) { runSeq(dt); return; }
   const T = touchOn(), TM = TC.move;
@@ -855,6 +856,7 @@ window.__pvProbe = function () {
     mission: M ? { id: M.def.id, index: M.idx, step: M.i, steps: M.def.steps.length, type: M.s ? M.s.t : null, objective: STORY.objective() } : null, offer: STORY.offer, failed: STORY.failInfo ? STORY.failInfo.reason : null,
     profile: { tier: profTier(), name: PROF.tiers[profTier()], score: r2(PRO.score), civilians: PRO.civ, police: PRO.cop, alreadyDown: PRO.down, reckless: PRO.reckless, locked: PRO.lock },
     peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],
+    hud: { density: SET.discreet ? 'discreet' : hudDensity(), drawn: HUDL.drawn.slice() },
     renderScale: RS, dpr: r2(DPR), quality: Q.name,
   };
 };

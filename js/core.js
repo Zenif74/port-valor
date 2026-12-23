@@ -22,7 +22,7 @@ function migrateSave(s) {
 }
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
 const IS_TOUCH = (navigator.maxTouchPoints || 0) > 0 && !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1, discreet: false, sound: false, scheme: 'auto', cap30: false }, STORE.get('pv.settings', {}));
+const SET = Object.assign({ gfx: 'auto', fps: false, touch: 'auto', master: 0.85, sfx: 1, music: 0.55, amb: 0.7, zoom: 1, discreet: false, sound: false, scheme: 'auto', cap30: false, hud: 'standard' }, STORE.get('pv.settings', {}));
 function saveSettings() { STORE.set('pv.settings', SET); }
 // quality presets: low-end tablets get lower resolution, half-res ground tiles, fewer people and cheaper effects
 const PRESETS = {
