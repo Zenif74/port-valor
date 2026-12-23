@@ -620,12 +620,13 @@ const PROG = (() => {
 function progStore() { STORE.set('pv.prog', PROG); }
 const UNLOCKS = [[0, 'sedan'], [1, 'hatch'], [2, 'pickup'], [4, 'muscle'], [6, 'suv'], [9, 'sport'], [12, 'taxi'], [16, 'van'], [20, 'police'], [26, 'swat']]; // jobs needed, car
 const AREAS = ['Downtown', 'Uptown', 'Suburbs', 'Coast'];
+function areaIdx(x, y) { return coastal(x) ? 3 : distAt(x, y); }
 function carName(t) { const n = CT[t].name; return /^(SUV|SWAT)/.test(n) ? n : n.toLowerCase(); }
 function rankOf(xp) { let r = 1, need = 150, base = 0; while (xp >= base + need) { base += need; r++; need += 100; } return { r, left: base + need - xp, k: (xp - base) / need }; }
 function isUnlocked(t) { const u = UNLOCKS.find(q => q[1] === t); return !!u && PROG.jobs >= u[0]; }
 function nextUnlock() { const u = UNLOCKS.find(q => q[0] > PROG.jobs); if (!u) return null; const n = u[0] - PROG.jobs; return { text: `${n} more job${n > 1 ? 's' : ''} to unlock the ${carName(u[1])}`, k: PROG.jobs / u[0] }; }
 function award(xp, ctl) {
-  const a = rankOf(PROG.xp).r; PROG.xp += xp; const b = rankOf(PROG.xp).r, f = player.inCar || player, d = coastal(f.x) ? 3 : distAt(f.x, f.y);
+  const a = rankOf(PROG.xp).r; PROG.xp += xp; const b = rankOf(PROG.xp).r, f = player.inCar || player, d = areaIdx(f.x, f.y);
   PROG.control[d] = Math.min(100, PROG.control[d] + ctl);
   if (b > a) { money += 50 * b; notify(`Rank ${b} \u00b7 +$${50 * b}`); }
 }
@@ -797,8 +798,14 @@ let last = performance.now(), renderedPaused = false, playT = 0;
 const againBtn = document.getElementById('again'); let againOn = false;
 function frame(now) {
   if (SET.cap30 && now - last < 30) { requestAnimationFrame(frame); return; } // 30 fps cap: skip every other display frame
-  const rdt = Math.min(0.05, (now - last) / 1000); last = now; frameNo++; hudDt = rdt;
-  if (DESK.on) { requestAnimationFrame(frame); return; } // the teacher screen: nothing moves, draws or sounds
+  const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!STEPPER.on) tick(rdt, now);
+  requestAnimationFrame(frame);
+}
+// one step of the whole game: input, simulation, drawing, sound, autosave
+function tick(rdt, now) {
+  frameNo++; hudDt = rdt;
+  if (DESK.on) return; // the teacher screen: nothing moves, draws or sounds
   if (keysPressed.KeyR && retryReady()) { delete keysPressed.KeyR; retryNow(); }
   const ag = retryReady(); if (ag !== againOn) { againOn = ag; againBtn.classList.toggle('on', ag); }
   perfTick(rdt);
@@ -811,9 +818,35 @@ function frame(now) {
   } else if (!renderedPaused) { render(); renderedPaused = true; }
   audioUpdate(rdt); saveTick(rdt);
   mouse.clicked = false; TC.pick = null; for (const k in keysPressed) delete keysPressed[k];
-  requestAnimationFrame(frame);
 }
 addEventListener('keydown', e => { if (e.code === 'Tab' && started && !paused && !e.repeat && !STORY.cut) openWheel(true); });
+
+// ---------- test hooks ----------
+// For the scripts in tests/ only: nothing in the game calls these two. The shape of the probe is in DECISIONS.md.
+const STEPPER = { on: false };
+// plain JSON copy of the game state. Reads only: calling it never changes the game.
+window.__pvProbe = function () {
+  const r2 = v => Math.round(v * 100) / 100, c = player.inCar, M = STORY.M, frozen = paused || DESK.on || shop.open || fmap.open;
+  let cops = 0, down = 0; for (const p of peds) { if (p.dead) down++; else if (p.isCop) cops++; }
+  return {
+    v: 1, state: !started ? 'menu' : frozen ? 'paused' : gameMode, mode: gameMode,
+    overlay: DESK.on ? 'notes' : shop.open ? 'shop' : fmap.open ? 'map' : paused ? 'pause' : STORY.cut ? 'cutscene' : wheel.open ? 'wheel' : null,
+    time: r2(gameTime), frame: frameNo,
+    x: r2(player.x), y: r2(player.y), angle: r2(player.a), health: r2(player.hp), armour: r2(player.armor), dead: !!player.dead, action: player.seq ? player.seq.type + ':' + player.seq.phase : null,
+    weapon: player.cur, ammo: player.ammo.map(a => [a.mag, a.res]), owned: player.owned.slice(), money, wanted, heat: r2(heat),
+    inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp) } : null,
+    mission: M ? { id: M.def.id, index: M.idx, step: M.i, steps: M.def.steps.length, type: M.s ? M.s.t : null, objective: STORY.objective() } : null, offer: STORY.offer, failed: STORY.failInfo ? STORY.failInfo.reason : null,
+    peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],
+    renderScale: RS, dpr: r2(DPR), quality: Q.name,
+  };
+};
+// runs the update and render loop for ms of simulated time in fixed steps, at once and without requestAnimationFrame.
+// From the first call the live loop stands still, so only these steps move the game; __pvAdvance(false) starts it again.
+window.__pvAdvance = function (ms, stepMs = 1000 / 60) {
+  if (ms === false) { STEPPER.on = false; last = performance.now(); return 0; }
+  STEPPER.on = true; const n = Math.max(0, Math.round(ms / stepMs)); for (let i = 0; i < n; i++) tick(stepMs / 1000, performance.now());
+  return n * stepMs;
+};
 
 // ---------- init ----------
 genWorld();

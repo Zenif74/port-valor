@@ -1,0 +1,51 @@
+# OpenPlaytest patrol of Port Valor through tests/openplaytest-bridge.js. How to run it: "Harness commands" in DECISIONS.md.
+# The token comes from OPENPLAYTEST_ADAPTER_TOKEN. No language model or network service is configured: the patrol is scripted.
+project_name = "Port Valor"
+
+[runner]
+backend = "local"
+client_cmd = []
+
+[adapter]
+level = "L2"
+port = 19731
+timeout_sec = 30.0
+
+[sentinels]
+stuck_seconds = 12.0
+min_fps = 15.0
+invariants = [
+  { name = "health stays at or under 100", field = "extra.health", op = "lte", value = 100, severity = "P1" },
+  { name = "wanted level stays at or under 5", field = "extra.wanted", op = "lte", value = 5, severity = "P1" },
+  { name = "money never goes negative", field = "extra.money", op = "gte", value = 0, severity = "P1" },
+]
+
+[brain]
+kind = "scripted"
+script_steps = [
+  { op = "wait_ready", timeout_sec = 20 },
+  { op = "invoke", action = "fresh" },
+  { op = "assert_scene", scene = "menu" },
+  { op = "invoke", action = "click", params = { id = "free" } },
+  { op = "wait_for_scene", scene = "free", timeout_sec = 10 },
+  { op = "snapshot", label = "free-roam" },
+  { op = "invoke", action = "hold", params = { keys = ["KeyD"], ms = 2500 } },
+  { op = "invoke", action = "hold", params = { keys = ["KeyS", "ShiftLeft"], ms = 2500 } },
+  { op = "invoke", action = "press", params = { key = "KeyF", ms = 3500 } },
+  { op = "invoke", action = "hold", params = { keys = ["KeyW"], ms = 4000 } },
+  { op = "invoke", action = "hold", params = { keys = ["KeyW", "KeyA"], ms = 2500 } },
+  { op = "invoke", action = "hold", params = { keys = ["KeyS"], ms = 2000 } },
+  { op = "snapshot", label = "after-driving" },
+  { op = "invoke", action = "press", params = { key = "KeyF", ms = 1500 } },
+  { op = "invoke", action = "fire", params = { x = 640, y = 384, ms = 800 } },
+  { op = "invoke", action = "press", params = { key = "KeyP" } },
+  { op = "wait_for_state", path = "extra.overlay", eq = "pause", timeout_sec = 5 },
+  { op = "invoke", action = "press", params = { key = "KeyP" } },
+  { op = "wait_for_scene", scene = "free", timeout_sec = 5 },
+  { op = "invoke", action = "press", params = { key = "Escape" } },
+  { op = "wait_for_state", path = "extra.overlay", eq = "notes", timeout_sec = 5 },
+  { op = "invoke", action = "press", params = { key = "Escape" } },
+  { op = "wait_for_scene", scene = "free", timeout_sec = 5 },
+  { op = "snapshot", label = "end" },
+  { op = "assert_no_errors", max_severity = "P1" },
+]
