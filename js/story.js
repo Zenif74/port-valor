@@ -37,6 +37,20 @@ const MDESC = {
   courier: 'Stop the courier van before it reaches the docks.', hot: 'Grab a package downtown with the cops watching it.',
   evict: 'Take the ledger from the guarded lot on 3rd St.', valor: 'Meet Sarkis at the downtown plaza. It is a trap.',
 };
+// what the contacts say about the player's criminal profile before a chapter (nothing for a Professional), and how the story closes
+const GREET = {
+  dez: [null, 'Word is you have been getting rough out there. Keep it tidy, cousin.', 'People on this street cross the road when they hear your name. That is bad for business.', 'My neighbours lock their doors when you park here, Cal. I do not like that.', 'I do not know who came back on that bus. But it was not my cousin.'],
+  marta: [null, 'You are leaving a mess behind you. I notice these things.', 'My customers talk about you. None of it is nice.', 'You frighten people who did nothing to you. Remember who you work for.', 'Sit where I can see you. I will say this once, and then you will go.'],
+};
+const ENDINGS = [
+  'Nobody who stood aside got hurt. The south side remembers that, and doors stay open for Cal Reyes.',
+  'A few people got hurt along the way. The south side says thank you, and keeps its distance.',
+  'The garage is safe. The street outside it is empty most evenings, and Cal knows why.',
+  'Dez keeps the garage. He does not leave the side door open for Cal any more.',
+  'Sarkis is gone, and people whisper about someone worse. Nobody comes to the garage to say thank you.',
+];
+function profGreet(who) { const t = (GREET[who] || [])[profTier()]; return t ? [[who, t]] : []; }
+function profEnding(lines) { const n = lines.length - 1; return [...lines.slice(0, n), ['nar', ENDINGS[profTier()]], lines[n]]; }
 const MISSIONS = [
   { id: 'welcome', title: 'Welcome Home', who: 'dez', at: LOC.garage, area: 'Suburbs', reward: 300,
     intro: [['nar', 'Six years ago Cal Reyes left Port Valor with a bus ticket and a grudge.'], ['nar', 'Now his cousin Dez has sent one message: "Come home. I need you."'],
@@ -196,7 +210,7 @@ const STORY = {
   store() { STORE.set('pv.story', this.save); if (window.claude && window.claude.hot && window.claude.hot.snapshot) { /* registered in menu.js */ } },
   next() { const d = this.save.done; for (let i = 0; i < MISSIONS.length; i++) if (!d[i]) return i; return -1; },
   begin(idx, resume) {
-    this.on = true; this.load(); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
+    this.on = true; this.load(); repLoad(this.save.rep); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
     money = this.save.money; moneyShown = money; player.owned = this.save.owned.slice();
     if (this.save.ammo) this.save.ammo.forEach((a, i) => { player.ammo[i].mag = a[0]; player.ammo[i].res = a[1]; });
     else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
@@ -213,7 +227,7 @@ const STORY = {
   end() { this.cleanup(); this.removeContact(); this.on = false; this.M = null; this.cut = null; this.offer = -1; this.subs = []; this.banner = null; this.title = null; },
   setOffer(i, armed) { this.removeContact(); this.offer = i; this.armed = !!armed; },
   removeContact() { if (this.contact) { const k = peds.indexOf(this.contact); if (k >= 0) peds.splice(k, 1); this.contact = null; } },
-  persist() { this.save.money = money; this.save.ammo = player.ammo.map(a => [a.mag, a.res]); this.save.owned = player.owned.slice(); this.store(); },
+  persist() { this.save.money = money; this.save.rep = repSnap(); this.save.ammo = player.ammo.map(a => [a.mag, a.res]); this.save.owned = player.owned.slice(); this.store(); },
   // ----- per-frame -----
   update(dt) {
     if (this.banner) { this.banner.t -= dt; if (this.banner.t <= 0) { const cb = this.banner.cb; this.banner = null; if (cb) cb(); } }
@@ -246,7 +260,7 @@ const STORY = {
     if (withIntro) {
       const c = this.contact; if (c) c.talk = true;
       const fx = c ? (c.x + player.x) / 2 : player.x, fy = c ? (c.y + player.y) / 2 : player.y;
-      this.playCut(def.intro, { x: fx, y: fy }, () => { if (c) c.talk = false; go(); });
+      this.playCut(profGreet(def.who).concat(def.intro), { x: fx, y: fy }, () => { if (c) c.talk = false; go(); });
     } else go();
   },
   // ----- step checkpoints: a mission resumes or retries at the step it was on, not from its start -----
@@ -287,7 +301,7 @@ const STORY = {
     const reward = first ? def.reward : Math.round(def.reward * 0.25);
     money += reward; this.save.done[M.idx] = true; this.save.cur = null; this.cleanup(); this.M = null;
     this.banner = { text: 'MISSION PASSED', sub: `+$${reward.toLocaleString('en-US')}`, col: '#f2c14e', t: 4.2, cb: () => {
-      if (def.ending) { this.playCut(def.ending, { x: player.x, y: player.y }, () => { this.banner = { text: 'PORT VALOR', sub: 'Story complete', col: '#f2a83a', t: 4.5 }; }); }
+      if (def.ending) { this.playCut(profEnding(def.ending), { x: player.x, y: player.y }, () => { this.banner = { text: 'PORT VALOR', sub: 'Story complete', col: '#f2a83a', t: 4.5 }; }); }
       const n = this.next(); if (n >= 0) { this.setOffer(n); notify(`New chapter: ${MISSIONS[n].title} · find ${CAST[MISSIONS[n].who].name[0] + CAST[MISSIONS[n].who].name.slice(1).toLowerCase()} on the map`); } else this.offer = -1;
     } };
     SND.passed(); this.say(def.outro); this.persist(); jobDone(null, first ? 300 : 80); checkpoint();

@@ -394,11 +394,11 @@ function carPeds() {
 function hitPedByCar(p, c, v) {
   SND.thud(p.x, p.y);
   if (p === player) { playerDamage(v * 0.12); player.vx += c.vx * 0.6; player.vy += c.vy * 0.6; return; }
-  p.hp -= v * 0.5; p.state = 'ragdoll'; p.vx = c.vx * 0.85 + rand(-50, 50); p.vy = c.vy * 0.85 + rand(-50, 50); p.spinV = rand(-12, 12); p.timer = rand(1.2, 2);
+  const downed = !!DOWNED[p.state]; p.hp -= v * 0.5; p.state = 'ragdoll'; p.vx = c.vx * 0.85 + rand(-50, 50); p.vy = c.vy * 0.85 + rand(-50, 50); p.spinV = rand(-12, 12); p.timer = rand(1.2, 2);
   puff(p.x, p.y, c.vx / (hyp(c.vx, c.vy) || 1), c.vy / (hyp(c.vx, c.vy) || 1), 8);
   c.vx *= 0.93; c.vy *= 0.93; damageCar(c, 2, null);
-  if (p.hp <= 0) killPed(p, c.player ? player : null, 0, 0, 0);
-  else if (c.player && p.isCop) crime('assault');
+  if (p.hp <= 0) killPed(p, c.player ? player : null, 0, 0, 0, downed);
+  else if (c.player) { profHit(p, 'reckless'); if (p.isCop) crime('assault'); }
   alertPeds(p.x, p.y, 260, false, 'car');
 }
 

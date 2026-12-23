@@ -390,7 +390,7 @@ function update(dt) {
     }
   }
   carCar(); carPeds();
-  pedThreats(dt);
+  pedThreats(dt); profTick(dt);
   for (const p of peds) updatePed(p, dt);
   // ped separation: sort-and-sweep on x (O(n log n) plus close pairs) instead of testing every pair
   const SP = sepList; SP.length = 0;
@@ -573,7 +573,7 @@ function flushSave() {
   SAVE.t = 0; SAVE.posT = 0; if (!started) return;
   if (gameMode === 'story' && STORY.save) { STORY.save.pos = posSnap(); STORY.persist(); }
   else if (gameMode === 'free') { // pv.free: the free-roam wallet, the guns bought with it, and the place
-    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); STORE.set('pv.free', f);
+    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); f.rep = repSnap(); STORE.set('pv.free', f);
   } else return;
   STORE.set('pv.last', gameMode); askPersist();
 }
@@ -631,7 +631,7 @@ function award(xp, ctl) {
   if (b > a) { money += 50 * b; notify(`Rank ${b} \u00b7 +$${50 * b}`); }
 }
 function jobDone(name, xp) {
-  if (name) notify(name); PROG.jobs++; award(xp || 100, 10);
+  if (name) notify(name); profAdd(-PROF.job); PROG.jobs++; award(xp || 100, 10);
   for (const u of UNLOCKS) if (u[0] === PROG.jobs) notify(`Unlocked: ${CT[u[1]].name} \u00b7 call it from the pause menu`);
   progStore(); saveSoon();
 }
@@ -836,6 +836,7 @@ window.__pvProbe = function () {
     weapon: player.cur, ammo: player.ammo.map(a => [a.mag, a.res]), owned: player.owned.slice(), money, wanted, heat: r2(heat),
     inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp) } : null,
     mission: M ? { id: M.def.id, index: M.idx, step: M.i, steps: M.def.steps.length, type: M.s ? M.s.t : null, objective: STORY.objective() } : null, offer: STORY.offer, failed: STORY.failInfo ? STORY.failInfo.reason : null,
+    profile: { tier: profTier(), name: PROF.tiers[profTier()], score: r2(PRO.score), civilians: PRO.civ, police: PRO.cop, alreadyDown: PRO.down, reckless: PRO.reckless, locked: PRO.lock },
     peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],
     renderScale: RS, dpr: r2(DPR), quality: Q.name,
   };

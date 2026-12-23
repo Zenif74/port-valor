@@ -27,7 +27,49 @@ const POLICE = {
   roadblock: { at: 4, every: 20, ahead: [700, 1050], minSpeed: 150, keepR: 2200 },
 };
 const POL = { fired: false, blockT: 0 }; // fired: the player shot while wanted, so every cop may shoot
+function copAggr() { return ddaAggr() * PROF.aggr[profTier()]; }
 function copsShoot() { return wanted >= POLICE.shootAt || POL.fired; }
+
+// ---------- criminal profile ----------
+// How the player goes about it, not how much they take. Hurting people raises the score; finished jobs and quiet time lower it.
+// Taking a car or losing the police without hurting anybody costs nothing. Five tiers; from the last one there is no way back.
+const PROF = {
+  tiers: ['Professional', 'Hardened', 'Violent', 'Psycho', 'Irredeemable'],
+  at: [0, 10, 28, 55, 85],         // score where each tier starts (0-100)
+  add: { civ: 6, cop: 3, down: 4, reckless: 1.5 }, // a bystander or an officer knocked out; extra when they were already down or had given up; a bystander clipped by the player's car
+  job: 3, calm: 60,                // points off for a finished job, and one point for every `calm` seconds without hurting anyone
+  aggr: [1, 1.05, 1.15, 1.3, 1.5], // police: how fast they send cars and how well they shoot
+  units: [0, 0, 0, 1, 2],          // extra pursuit cars
+  lose: [0, 0, 1, 3, 5],           // extra seconds out of sight to lose them
+  know: [0, 0, 0.25, 0.55, 0.9],   // share of passers-by who recognise the player on foot and run instead of standing their ground
+  knowR: 170,                      // from this close
+};
+const PRO = { score: 0, civ: 0, cop: 0, down: 0, reckless: 0, lock: false, calmT: 0, knowT: 0 };
+function profTier() { let t = 0; while (t < 4 && PRO.score >= PROF.at[t + 1]) t++; return t; }
+function profAdd(d) {
+  const a = profTier(); PRO.score = clamp(PRO.score + d, PRO.lock ? PROF.at[4] : 0, 100); const b = profTier(); if (b === 4) PRO.lock = true;
+  if (a !== b && started) { notify('Criminal profile: ' + PROF.tiers[b]); saveSoon(); }
+}
+const DOWNED = { ragdoll: 1, getup: 1, cower: 1, handsup: 1, dragged: 1 }; // no longer a threat to anyone
+function profHit(p, kind, downed) { // kind: 'out' (knocked out) or 'reckless' (clipped by the player's car); gang members and mission targets do not count
+  if (p.gang || p.npc || p === player) return; PRO.calmT = 0;
+  if (kind === 'reckless') { if (p.isCop) return; PRO.reckless++; profAdd(PROF.add.reckless); return; }
+  PRO[p.isCop ? 'cop' : 'civ']++; if (downed) PRO.down++; profAdd((p.isCop ? PROF.add.cop : PROF.add.civ) + (downed ? PROF.add.down : 0));
+}
+function profTick(dt) {
+  PRO.calmT += dt; if (PRO.calmT >= PROF.calm) { PRO.calmT -= PROF.calm; if (PRO.score > 0) profAdd(-1); }
+  PRO.knowT -= dt; if (PRO.knowT > 0) return; PRO.knowT = 0.4; const k = knownShare(); if (k <= 0 || player.hidden || player.dead || player.inCar) return;
+  for (const p of peds) { // each passer-by decides once
+    if (p.knew || (p.state !== 'walk' && p.state !== 'idle') || !canReact(p) || Math.abs(p.x - player.x) > PROF.knowR || Math.abs(p.y - player.y) > PROF.knowR || !los(p.x, p.y, player.x, player.y)) continue;
+    p.knew = true; if (Math.random() < k) reactPed(p, 'known', player.x, player.y);
+  }
+}
+function knownShare() { return PROF.know[profTier()]; }
+function repSnap() { return { score: Math.round(PRO.score * 10) / 10, civ: PRO.civ, cop: PRO.cop, down: PRO.down, reckless: PRO.reckless, lock: PRO.lock }; }
+function repLoad(r) { // from a save; anything missing or malformed starts clean
+  r = r && typeof r === 'object' ? r : {}; const n = (v, m) => clamp(+v || 0, 0, m); PRO.score = n(r.score, 100); PRO.lock = r.lock === true || PRO.score >= PROF.at[4]; if (PRO.lock) PRO.score = Math.max(PRO.score, PROF.at[4]);
+  for (const k of ['civ', 'cop', 'down', 'reckless']) PRO[k] = Math.floor(n(r[k], 1e6)); PRO.calmT = 0; PRO.knowT = 0;
+}
 
 // ---------- effects ----------
 // Particles and tracers are pooled: expired objects go to a free list and are refilled, so a gunfight allocates nothing per shot.
@@ -168,14 +210,14 @@ function meleeHit(src) {
 }
 function hurtPed(p, dmg, dx, dy, by) {
   if (p === player) { playerDamage(dmg); puff(p.x, p.y, dx, dy, 3); return; }
-  p.hp -= dmg; puff(p.x, p.y, dx, dy, 6); p.flinch = 0.18;
-  if (p.hp <= 0) killPed(p, by, dx, dy, 150);
+  const downed = !!DOWNED[p.state]; p.hp -= dmg; puff(p.x, p.y, dx, dy, 6); p.flinch = 0.18;
+  if (p.hp <= 0) killPed(p, by, dx, dy, 150, downed);
   else if (p.gang) { p.aggro = true; if (by) { p.lx = by.x; p.ly = by.y; } }
   else if (!p.isCop) startFlee(p, by.x, by.y);
   else if (by === player) { crime('assault'); }
 }
-function killPed(p, by, dx, dy, force) {
-  if (p.killed) return; p.killed = true; p.hp = 0;
+function killPed(p, by, dx, dy, force, downed) {
+  if (p.killed) return; p.killed = true; p.hp = 0; if (by === player) profHit(p, 'out', downed);
   if (p.state !== 'ragdoll') { p.dead = true; p.vx = dx * force; p.vy = dy * force; p.a = Math.atan2(dy, dx) + rand(-0.4, 0.4); p.state = 'dead'; }
   const amt = p.isCop ? ri(30, 120) : ri(5, p.look.top === 'suit' ? 350 : 90);
   pickups.push({ x: p.x + rand(-6, 6), y: p.y + rand(-6, 6), type: 'cash', amt, t: rand(0, 6) });
@@ -210,13 +252,13 @@ function updateWanted(dt) {
   if (starPulse > 0) starPulse -= dt;
   if (wanted === 0) return;
   seenT += dt;
-  const need = POLICE.lose[wanted];
+  const need = POLICE.lose[wanted] + PROF.lose[profTier()];
   if (seenT > need) { const pk = POL.peak; clearWanted(); notify('Lost the cops'); if (pk >= 2) jobDone('Got away clean'); return; }
   // dispatch
   dispatchT -= dt;
   if (dispatchT <= 0) {
-    dispatchT = POLICE.dispatchEvery / ddaAggr();
-    const want = POLICE.units[wanted]; let n = 0;
+    dispatchT = POLICE.dispatchEvery / copAggr();
+    const want = POLICE.units[wanted] + PROF.units[profTier()]; let n = 0;
     for (const c of cars) if (c.ai && c.ai.mode === 'pursuit' && c.driver && !c.wreck) n++;
     let foot = 0; for (const p of peds) if (p.isCop && !p.dead && p.state === 'cop') foot++;
     const f = player.inCar || player;
@@ -262,7 +304,7 @@ function deployCops(c) {
 }
 function copShoot(p, tx, ty) {
   const ox = p.x + Math.cos(p.a) * 14, oy = p.y + Math.sin(p.a) * 14;
-  const spread = Math.max(0.05, 0.17 - wanted * 0.018) / ddaAggr();
+  const spread = Math.max(0.05, 0.17 - wanted * 0.018) / copAggr();
   fireRay(ox, oy, Math.atan2(ty - oy, tx - ox) + (Math.random() - 0.5) * 2 * spread, 750, p.swat ? 9 : 7, p);
   addP('flash', ox, oy, 0, 0, 0.05, 0.05, 9, 0, 0, p.a);
   SND.copShot(ox, oy);
@@ -296,7 +338,7 @@ function copAI(p, dt) {
     if (p.cool <= 0 && Math.abs(wrapA(Math.atan2(dy, dx) - p.a)) < 0.3) {
       copShoot(p, tx, ty);
       if (p.swat) { p.burst = (p.burst || 0) + 1; p.cool = p.burst >= 3 ? rand(0.8, 1.3) : 0.11; if (p.burst >= 3) p.burst = 0; }
-      else p.cool = rand(0.7, 1.3) / ((1 + wanted * 0.15) * ddaAggr());
+      else p.cool = rand(0.7, 1.3) / ((1 + wanted * 0.15) * copAggr());
     }
   } else {
     const lx = lastKnown.x - p.x, ly = lastKnown.y - p.y, dd = hyp(lx, ly);

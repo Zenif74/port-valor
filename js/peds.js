@@ -200,6 +200,7 @@ const REACT = {
   body:   { sev: 2, delay: [0.3, 0.7], flee: 0.35, cower: 0, watch: 0.55 },
   hijack: { sev: 2, delay: [0.15, 0.4], flee: 0.5, cower: 0.08, watch: 0.4 },
   car:    { sev: 3, delay: [0.05, 0.15], flee: 0.75, cower: 0, watch: 0.25 }, // after a dodge
+  known:  { sev: 2, delay: [0.15, 0.45], flee: 0.85, cower: 0.05, watch: 0.1 }, // recognised the player from their criminal profile
   aim:    { sev: 3, delay: [0.1, 0.25], flee: 0.8, cower: 0.2, watch: 0 },   // after hands-up
   shot:   { sev: 4, delay: [0.08, 0.3], flee: 0.66, cower: 0.26, watch: 0.04 },
   boom:   { sev: 5, delay: [0.04, 0.18], flee: 0.7, cower: 0.3, watch: 0 },

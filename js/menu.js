@@ -33,7 +33,8 @@ function carIcon(t, on) { const c = CT[t], w = c.l * 0.95, h = c.w * 0.95, x = 3
 function progressPanel() {
   const r = rankOf(PROG.xp), got = Object.keys(PROG.cars).length, all = UNLOCKS.length;
   const cars = UNLOCKS.map(([n, t]) => { const on = PROG.jobs >= n, left = n - PROG.jobs; return `<button data-k="car" data-car="${t}" class="${on ? 'open' : 'lock'}" ${on ? '' : 'disabled'}>${carIcon(t, on || PROG.cars[t])}<b>${CT[t].name}</b><small>${on ? 'Call it in' : `${left} more job${left > 1 ? 's' : ''}`}${PROG.cars[t] ? ' · driven' : ''}</small></button>`; }).join('');
-  return `<h2>Progress</h2>${meter('rank', 'Rank ' + r.r, `${r.left} XP to rank ${r.r + 1}`, r.k)}
+  const t = profTier(), prof = started ? `<p class="note" id="prof"><b>Criminal profile: ${PROF.tiers[t]}.</b> ${['Clean work. Nobody gets hurt.', 'A few people got in the way.', 'People have started to recognise you, and the police push harder.', 'Most people run when they see you. The police send extra cars.', 'Everyone knows your face. This one stays with you.'][t]}</p>` : '';
+  return `<h2>Progress</h2>${prof}${meter('rank', 'Rank ' + r.r, `${r.left} XP to rank ${r.r + 1}`, r.k)}
   <h3>District control</h3><div class="ctl">${AREAS.map((a, i) => meter('ctl-' + i, a, PROG.control[i] >= 100 ? 'Yours' : `${100 - PROG.control[i]}% to go`, PROG.control[i] / 100)).join('')}</div>
   <h3>Cars · ${got} of ${all} driven</h3><div class="cars">${cars}</div><p class="note">Jobs: pass a chapter, clear a gang corner, lose a chase of two stars or more, or finish a mystery call.</p>`;
 }
@@ -146,9 +147,9 @@ function startMode(mode, idx, resume) {
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     const fr = STORE.save('pv.free'); // D1: free roam has its own wallet; absent or old saves start at $250
-    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
+    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); repLoad(fr && fr.rep); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; if (resume && fr) placeAt(fr.pos); notify(resume ? 'Welcome back' : 'Free roam · the city is yours');
-  } else if (mode === 'daily') { dailyStart(); notify(`Daily run \u00b7 ${mmss(DAILY.len)} or one knock-out`);
+  } else if (mode === 'daily') { repLoad(null); dailyStart(); notify(`Daily run \u00b7 ${mmss(DAILY.len)} or one knock-out`);
   } else { STORY.begin(idx === -1 ? undefined : idx, resume); if (idx === -1) STORY.offer = -1; }
   populate(player.x, player.y); checkReset(); SAVE.posT = SAVE.every - 2; if (PROG.mystery && mode !== 'daily') EVENT.wait = 8;
 }
