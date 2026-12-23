@@ -6,9 +6,8 @@ const SPAWN = { x: XS[5] + PO, y: YS[5] + PO };
 
 // the player's clothes: a palette from the safehouse, kept in the save
 const OUTFITS = [['Road jacket', '#4a3022', '#2f3e5c'], ['Night shift', '#1f2228', '#17181b'], ['Coast', '#2b8a8a', '#d8cdb0'], ['Red line', '#8a1c1c', '#22252b'], ['Olive', '#4f5a2e', '#3a3328'], ['Grey day', '#8b9098', '#2f3e5c']];
-function playerLook(i) { return finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: OUTFITS[i][1], pantC: OUTFITS[i][2], shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }); }
 
-const player = makePed(playerLook(0), SPAWN.x, SPAWN.y, false);
+const player = makePed(finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: OUTFITS[0][1], pantC: OUTFITS[0][2], shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }), SPAWN.x, SPAWN.y, false);
 Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [false, false, false, false], stepN: 0, punchT: 0 });
 player.cur = -1; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.tools = [false, false, false]; // Slim Jim, Key Cloner, Scanner
 
@@ -794,7 +793,7 @@ function closeShop() { if (!shop.open) return; shop.open = false; shop.store = n
 // It opens in the gun store's window (shop.store.home), so it pauses the world and closes the same way. None in the daily run.
 const HOME = { stash: 0, outfit: 0, free: { home: true, x: SPAWN.x + 120, y: SPAWN.y }, story: null };
 function homeSpot() { if (gameMode === 'free') return HOME.free; if (gameMode !== 'story') return null; return HOME.story || (HOME.story = { home: true, x: LOC.home.x, y: LOC.home.y }); }
-function wear(i) { HOME.outfit = OUTFITS[i] ? i : 0; player.look = playerLook(HOME.outfit); }
+function wear(i) { HOME.outfit = OUTFITS[i] ? i : 0; player.look = finishLook(Object.assign({}, player.look, { topC: OUTFITS[HOME.outfit][1], pantC: OUTFITS[HOME.outfit][2] })); } // from the look already there, so it draws no random numbers and the daily run stays the same for everyone
 function loadHome(s) { s = s || {}; HOME.stash = Math.floor(clamp(+s.stash || 0, 0, 1e9)); wear(+s.outfit || 0); } // from a save; anything malformed falls back to nothing stashed and the first outfit
 function saveHome(s) { s.stash = HOME.stash; s.outfit = HOME.outfit; }
 function homeHeal() { if (player.hp >= 100) return; player.hp = 100; SND.ui(); shopMsg('Rested. Health is full'); }
