@@ -8,7 +8,7 @@ Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.
 
 Automated playtesting, then five systems added on top. Still 11 JS files, no build step, no new dependencies, and world
 generation is unchanged. Probe shape, commands, findings, thresholds and measurements are in `DECISIONS.md` under
-"Playtest + GTA 6 alignment". On the branch `claude/project-thread-xjff9f`; **not live until it is merged to `master`**.
+"Playtest + GTA 6 alignment". Live at https://zenif74.github.io/port-valor/ since 2026-12-22.
 
 **Tested.** `tests/playtest.js` steps the game through eight scenarios (boot, movement, driving, combat, wanted level, mission,
 pause and notes, save) and records probe state, a screenshot and console errors for each in `tests/playtest-results/`.
