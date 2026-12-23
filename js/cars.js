@@ -1,17 +1,30 @@
 'use strict';
 // ================= CARS: types, drawing, physics, traffic AI =================
 const CT = {
-  sedan: { l: 54, w: 25, max: 520, acc: 400, hp: 100, name: 'Sedan', mass: 1 },
-  hatch: { l: 46, w: 24, max: 470, acc: 380, hp: 85, name: 'Hatchback', mass: 0.85 },
-  suv: { l: 58, w: 28, max: 500, acc: 380, hp: 130, name: 'SUV', mass: 1.3 },
-  sport: { l: 54, w: 26, max: 780, acc: 660, hp: 90, name: 'Sports Car', mass: 0.95 },
-  muscle: { l: 57, w: 27, max: 660, acc: 560, hp: 110, name: 'Muscle Car', mass: 1.1 },
-  taxi: { l: 54, w: 25, max: 520, acc: 400, hp: 100, name: 'Taxi', mass: 1 },
-  van: { l: 64, w: 29, max: 420, acc: 310, hp: 140, name: 'Box Van', mass: 1.5 },
-  pickup: { l: 60, w: 27, max: 500, acc: 400, hp: 130, name: 'Pickup', mass: 1.3 },
-  police: { l: 56, w: 26, max: 700, acc: 600, hp: 160, name: 'Police Cruiser', mass: 1.2 },
-  swat: { l: 68, w: 31, max: 540, acc: 440, hp: 280, name: 'SWAT Truck', mass: 2 },
+  sedan: { l: 54, w: 25, max: 520, acc: 400, hp: 100, name: 'Sedan', mass: 1, sec: 'old' },
+  hatch: { l: 46, w: 24, max: 470, acc: 380, hp: 85, name: 'Hatchback', mass: 0.85, sec: 'old' },
+  suv: { l: 58, w: 28, max: 500, acc: 380, hp: 130, name: 'SUV', mass: 1.3, sec: 'keyless' },
+  sport: { l: 54, w: 26, max: 780, acc: 660, hp: 90, name: 'Sports Car', mass: 0.95, sec: 'keyless' },
+  muscle: { l: 57, w: 27, max: 660, acc: 560, hp: 110, name: 'Muscle Car', mass: 1.1, sec: 'old' },
+  taxi: { l: 54, w: 25, max: 520, acc: 400, hp: 100, name: 'Taxi', mass: 1, sec: 'tracked' },
+  van: { l: 64, w: 29, max: 420, acc: 310, hp: 140, name: 'Box Van', mass: 1.5, sec: 'old' },
+  pickup: { l: 60, w: 27, max: 500, acc: 400, hp: 130, name: 'Pickup', mass: 1.3, sec: 'old' },
+  police: { l: 56, w: 26, max: 700, acc: 600, hp: 160, name: 'Police Cruiser', mass: 1.2, sec: 'tracked' },
+  swat: { l: 68, w: 31, max: 540, acc: 440, hp: 280, name: 'SWAT Truck', mass: 2, sec: 'tracked' },
 };
+// Security, by car type (sec above). old: opens by hand, faster with a Slim Jim. keyless: a parked one stays shut without a Key Cloner.
+// tracked: starts a countdown when it is taken, and reports in to the police at zero; a Scanner finds the tracker first.
+// A car with its driver in it is running, so its lock does not matter. The player's own cars and mission cars are never locked.
+const SEC = { names: ['Slim Jim', 'Key Cloner', 'Scanner'], price: [150, 600, 800], chapter: [0, 2, 4], // story: the chapter that hands it over
+  open: 0.42, slim: 0.21, clone: 0.9, scan: 1.2, // seconds at the door
+  trackT: 25, trackStars: 2 };
+function carLocked(c) { return c.T.sec === 'keyless' && c.parked && !c.driver && !c.mine && !c.mission && !player.tools[1]; }
+function openTime(c) { return c.mine || c.driver || c.mission || !c.parked ? SEC.open : c.T.sec === 'keyless' ? SEC.clone : c.T.sec === 'old' && player.tools[0] ? SEC.slim : SEC.open; }
+function wantsScan(c) { return c.T.sec === 'tracked' && !c.mine && !c.mission && c.trackT === null && player.tools[2]; }
+function trackTick(dt) {
+  const c = player.inCar; if (!c || player.seq || !(c.trackT > 0)) return; c.trackT -= dt; if (c.trackT > 0) return; c.trackT = 0;
+  if (wanted < SEC.trackStars) { wanted = SEC.trackStars; heat = Math.max(heat, 4); starPulse = 1.2; SND.star(wanted); } spotted(); notify('The tracker reported this car');
+}
 const CARCOL = ['#c9ccd1', '#1d1f23', '#f2f2f0', '#24355a', '#8a1c1c', '#2f4a36', '#bfae8f', '#5b5f66', '#6a2a3a', '#2b5f8a', '#9a9da3', '#3a3d42', '#e8e4da', '#4a5a6a'];
 const SPORTCOL = ['#d01818', '#f0c419', '#1a5fd0', '#7ad01a', '#f07818', '#111111', '#e8e8e8'];
 function carColor(t) {
@@ -30,7 +43,8 @@ function makeCar(type, x, y, a, opts) {
   const col = opts.col || carColor(type);
   const c = { id: ++CUID, type, T, x, y, a, vx: 0, vy: 0, av: 0, spin: 0, l: T.l, w: T.w, col, hp: T.hp, steer: 0, thr: 0, brk: 0, hb: false,
     driver: null, crew: [], ai: null, player: false, parked: !!opts.parked, sleep: !!opts.parked, temp: !opts.parked, door: 0, siren: false, isCop: type === 'police' || type === 'swat',
-    wreck: false, burning: false, burnT: 0, fireT: 0, braking: false, speed: 0, lat: 0, stuck: 0, skL: null, skR: null, lastHit: null, deployed: false, smokeT: 0 };
+    wreck: false, burning: false, burnT: 0, fireT: 0, braking: false, speed: 0, lat: 0, stuck: 0, skL: null, skR: null, lastHit: null, deployed: false, smokeT: 0,
+    mine: false, trackT: null }; // mine: the player has had it, so it opens for them; trackT: seconds until its tracker reports, null before that starts
   c.cs = { d: shade(col, -0.5), b: col, l: shade(col, 0.28), r: shade(col, 0.1), m: shade(col, -0.22) };
   cars.push(c); return c;
 }

@@ -6,7 +6,7 @@ const SPAWN = { x: XS[5] + PO, y: YS[5] + PO };
 
 const player = makePed(finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: '#4a3022', pantC: '#2f3e5c', shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }), SPAWN.x, SPAWN.y, false);
 Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [false, false, false, false], stepN: 0, punchT: 0 });
-player.cur = -1; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 }));
+player.cur = -1; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.tools = [false, false, false]; // Slim Jim, Key Cloner, Scanner
 
 function onScreen(x, y, m) { return Math.abs(x - cam.x) < VW / 2 / cam.zoom + m && Math.abs(y - cam.y) < VH / 2 / cam.zoom + m; }
 function playerDamage(d) {
@@ -44,16 +44,17 @@ function retryNow() {
 
 // ---------- entering / hijacking ----------
 function nearestEnterable() {
-  let best = null, bd = 64;
+  let best = null, bd = 64, shut = null, sd = 64;
   for (const c of activeCars) {
     if (c.wreck || c.player) continue;
     const dp = doorLocal(c), dw = l2w(c, dp.x, dp.y + 6);
     const d = Math.min(hyp(dw.x - player.x, dw.y - player.y), hyp(c.x - player.x, c.y - player.y) - c.l * 0.3);
-    if (d < bd && Math.abs(c.speed) < 140) { bd = d; best = c; }
+    if (d < 64 && Math.abs(c.speed) < 140) { if (carLocked(c)) { if (d < sd) { sd = d; shut = c; } } else if (d < bd) { bd = d; best = c; } }
   }
-  return best;
+  return best || shut; // a locked car only when nothing else is in reach
 }
 function startEnter(c) {
+  if (carLocked(c)) { notify(`Keyless lock: needs a ${SEC.names[1]}`); SND.click(); return; }
   player.seq = { c, type: c.driver ? 'hijack' : 'enter', phase: 'approach', t: 0, total: 0, punches: 0 };
   if (c.ai) c.ai.mode = 'hold';
 }
@@ -139,15 +140,16 @@ function runSeq(dt) {
     case 'open': {
       setPlayerAt(c, dl.x, dl.y); player.a = lerp(player.a, c.a + PI / 2, 0.3); player.moveAmt = 0;
       player.pose = 'reach'; player.poseT = clamp(S.t / 0.2, 0, 1);
-      c.door = ease((S.t - 0.12) / 0.3);
-      if (S.t >= 0.42) {
+      if (S.need === undefined) S.need = openTime(c); // the door opens at the end, after any work on the lock
+      c.door = ease((S.t - S.need + 0.3 * Math.min(1, S.need / 0.42)) / (0.3 * Math.min(1, S.need / 0.42)));
+      if (S.t >= S.need) {
         if (S.type === 'hijack' && c.driver) {
           const d = makePed(c.driver.look, 0, 0, c.driver.isCop); d.state = 'dragged'; d.pose = 'flail'; S.drv = d; peds.push(d);
           const wasCop = c.isCop;
           if (copsWitness(player.x, player.y, 600) || wasCop) crime(wasCop ? 'copcar' : 'hijack');
           c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack', true);
           next('grab');
-        } else next('enter');
+        } else next(wantsScan(c) ? 'scan' : 'enter');
       }
       break;
     }
@@ -184,7 +186,12 @@ function runSeq(dt) {
     case 'throw': {
       setPlayerAt(c, dl.x, dl.y); player.pose = 'throw'; player.poseT = clamp(S.t / 0.3, 0, 1);
       player.a = c.a + PI / 2 - ease(S.t / 0.35) * 0.9;
-      if (S.t >= 0.4) next('enter');
+      if (S.t >= 0.4) next(wantsScan(c) ? 'scan' : 'enter');
+      break;
+    }
+    case 'scan': { // tracked car and a Scanner in the pocket: find the tracker before getting in
+      setPlayerAt(c, dl.x, dl.y); player.a = c.a + PI / 2; player.pose = 'reach'; player.poseT = 0.8 + Math.sin(S.t * 9) * 0.2; player.moveAmt = 0; c.door = 1;
+      if (S.t >= SEC.scan) { c.trackT = 0; notify('Tracker found and pulled out'); next('enter'); }
       break;
     }
     case 'enter': {
@@ -202,6 +209,8 @@ function runSeq(dt) {
         player.seq = null; player.under = false; player.hidden = true;
         carLabel.text = c.T.name; carLabel.t = 3; gotCar(c.type);
         if (S.type === 'hijack') notify('Hijacked a ' + c.T.name);
+        if (c.T.sec === 'tracked' && !c.mine && !c.mission && c.trackT === null) { c.trackT = SEC.trackT; notify(`Tracked car: it reports in ${SEC.trackT} seconds`); }
+        c.mine = true;
       }
       break;
     }
@@ -378,7 +387,7 @@ function update(dt) {
   manage(dt);
   mouse.wx = cam.x + (mouse.x - VW / 2) / cam.zoom; mouse.wy = cam.y + (mouse.y - VH / 2) / cam.zoom;
   updatePlayer(dt);
-  STORY.update(dt); hangoutTick(dt); sirenYield();
+  STORY.update(dt); trackTick(dt); hangoutTick(dt); sirenYield();
   for (const c of activeCars) {
     if (c.ai && !c.player) carAI(c, dt);
     if (c.sleep) { if (hyp(c.vx, c.vy) > 1) c.sleep = false; else continue; }
@@ -532,7 +541,7 @@ const SAVE = { t: 0, last: null, wait: 0.5, every: 20, posT: 0 };
 const SAFE = { at: null, t: 0 };
 function saveSoon() { if (SAVE.t <= 0) SAVE.t = SAVE.wait; }
 function saveSig() {
-  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s;
+  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s + player.tools;
 }
 function saveTick(dt) {
   if (!started) return;
@@ -566,14 +575,14 @@ function placeAt(pos) { // puts the player at a posSnap(); false when the place 
 }
 function seatIn(c, hp) { // the player at the wheel of c, with room around it
   for (let i = cars.length - 1; i >= 0; i--) if (cars[i] !== c && !cars[i].mission && hyp(cars[i].x - c.x, cars[i].y - c.y) < 70) cars.splice(i, 1);
-  c.temp = false; c.parked = false; c.sleep = false; c.deployed = true; c.ai = null; c.driver = null; c.player = true; if (hp > 0) c.hp = Math.min(c.hp, hp);
+  c.temp = false; c.parked = false; c.sleep = false; c.deployed = true; c.ai = null; c.driver = null; c.player = true; c.mine = true; if (hp > 0) c.hp = Math.min(c.hp, hp);
   player.inCar = c; player.hidden = true; player.seq = null; carLabel.text = c.T.name; carLabel.t = 3;
 }
 function flushSave() {
   SAVE.t = 0; SAVE.posT = 0; if (!started) return;
   if (gameMode === 'story' && STORY.save) { STORY.save.pos = posSnap(); STORY.persist(); }
   else if (gameMode === 'free') { // pv.free: the free-roam wallet, the guns bought with it, and the place
-    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); f.rep = repSnap(); STORE.set('pv.free', f);
+    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); f.rep = repSnap(); f.tools = player.tools.slice(); STORE.set('pv.free', f);
   } else return;
   STORE.set('pv.last', gameMode); askPersist();
 }
@@ -642,7 +651,7 @@ function parkNear(type) {
   for (let r = 80; r <= 240; r += 20) for (let k = 0; k < 16; k++) {
     const x = f.x + Math.cos(k * TAU / 16) * r, y = f.y + Math.sin(k * TAU / 16) * r, w = worldPush(x, y, 30);
     if (hyp(w[0], w[1]) > 0.5 || !los(f.x, f.y, x, y) || cars.some(c => hyp(c.x - x, c.y - y) < 66)) continue;
-    const c = makeCar(type, x, y, Math.abs(x - XS[nearIdx(XS, x)]) < Math.abs(y - YS[nearIdx(YS, y)]) ? PI / 2 : 0, { parked: true }); c.temp = false; return c;
+    const c = makeCar(type, x, y, Math.abs(x - XS[nearIdx(XS, x)]) < Math.abs(y - YS[nearIdx(YS, y)]) ? PI / 2 : 0, { parked: true }); c.temp = false; c.mine = true; return c;
   }
   return null;
 }
@@ -773,6 +782,14 @@ function faceCashiers() { // cashiers face the street, and turn to the player wh
 function storeLocked(k) { return gameMode === 'story' && !player.owned[k]; }
 function openShop(s) { if (shop.open) return; shop.open = true; shop.store = s; shop.msg = ''; shop.flash = 0; touchReset(); mouse.down = false; wheel.open = false; SND.ui(); }
 function closeShop() { if (!shop.open) return; shop.open = false; shop.store = null; last = performance.now(); SND.uiBack(); }
+function toolLocked(k) { return gameMode === 'story' && !player.tools[k]; } // story: tools come from chapters, like the guns
+function buyTool(k) {
+  if (player.tools[k]) return;
+  if (toolLocked(k)) { shopMsg(`Comes with chapter ${SEC.chapter[k] + 1}`); SND.click(); return; }
+  if (money < SEC.price[k]) { shopMsg('Not enough cash'); SND.click(); return; }
+  money -= SEC.price[k]; player.tools[k] = true; saveSoon(); SND.cash(); shopMsg('Bought the ' + SEC.names[k]); notify(`${SEC.names[k]} bought \u00b7 -$${SEC.price[k]}`);
+}
+function loadTools(a) { player.tools = SEC.names.map((n, i) => !!(Array.isArray(a) && a[i] === true)); }
 function shopMsg(t) { shop.msg = t; shop.flash = 1.6; }
 function buyGun(k) {
   if (player.owned[k]) return;
@@ -834,7 +851,7 @@ window.__pvProbe = function () {
     time: r2(gameTime), frame: frameNo,
     x: r2(player.x), y: r2(player.y), angle: r2(player.a), health: r2(player.hp), armour: r2(player.armor), dead: !!player.dead, action: player.seq ? player.seq.type + ':' + player.seq.phase : null,
     weapon: player.cur, ammo: player.ammo.map(a => [a.mag, a.res]), owned: player.owned.slice(), money, wanted, heat: r2(heat),
-    inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp) } : null,
+    inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp), security: c.T.sec, tracker: c.trackT === null ? null : r2(c.trackT) } : null, tools: player.tools.slice(),
     mission: M ? { id: M.def.id, index: M.idx, step: M.i, steps: M.def.steps.length, type: M.s ? M.s.t : null, objective: STORY.objective() } : null, offer: STORY.offer, failed: STORY.failInfo ? STORY.failInfo.reason : null,
     profile: { tier: profTier(), name: PROF.tiers[profTier()], score: r2(PRO.score), civilians: PRO.civ, police: PRO.cop, alreadyDown: PRO.down, reckless: PRO.reckless, locked: PRO.lock },
     peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],

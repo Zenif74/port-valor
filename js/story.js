@@ -210,7 +210,7 @@ const STORY = {
   store() { STORE.set('pv.story', this.save); if (window.claude && window.claude.hot && window.claude.hot.snapshot) { /* registered in menu.js */ } },
   next() { const d = this.save.done; for (let i = 0; i < MISSIONS.length; i++) if (!d[i]) return i; return -1; },
   begin(idx, resume) {
-    this.on = true; this.load(); repLoad(this.save.rep); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
+    this.on = true; this.load(); repLoad(this.save.rep); this.giveTools(); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
     money = this.save.money; moneyShown = money; player.owned = this.save.owned.slice();
     if (this.save.ammo) this.save.ammo.forEach((a, i) => { player.ammo[i].mag = a[0]; player.ammo[i].res = a[1]; });
     else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
@@ -223,6 +223,7 @@ const STORY = {
     else { this.offer = -1; this.place(LOC.home.x, LOC.home.y); notify('Story complete. The city is yours.'); }
     if (resume) placeAt(this.save.pos);
   },
+  giveTools() { player.tools = SEC.chapter.map(i => !!this.save.done[i]); }, // tools follow from the chapters done, so older saves have them too
   place(x, y) { player.x = x; player.y = y; cam.x = x; cam.y = y; player.a = 0; },
   end() { this.cleanup(); this.removeContact(); this.on = false; this.M = null; this.cut = null; this.offer = -1; this.subs = []; this.banner = null; this.title = null; },
   setOffer(i, armed) { this.removeContact(); this.offer = i; this.armed = !!armed; },
@@ -299,7 +300,7 @@ const STORY = {
   pass() {
     const M = this.M, def = M.def, first = !this.save.done[M.idx];
     const reward = first ? def.reward : Math.round(def.reward * 0.25);
-    money += reward; this.save.done[M.idx] = true; this.save.cur = null; this.cleanup(); this.M = null;
+    money += reward; this.save.done[M.idx] = true; this.giveTools(); const tk = SEC.chapter.indexOf(M.idx); if (first && tk >= 0) notify(`${def.who === 'dez' ? 'Dez' : 'Marta'} gives you a ${SEC.names[tk]}`); this.save.cur = null; this.cleanup(); this.M = null;
     this.banner = { text: 'MISSION PASSED', sub: `+$${reward.toLocaleString('en-US')}`, col: '#f2c14e', t: 4.2, cb: () => {
       if (def.ending) { this.playCut(profEnding(def.ending), { x: player.x, y: player.y }, () => { this.banner = { text: 'PORT VALOR', sub: 'Story complete', col: '#f2a83a', t: 4.5 }; }); }
       const n = this.next(); if (n >= 0) { this.setOffer(n); notify(`New chapter: ${MISSIONS[n].title} · find ${CAST[MISSIONS[n].who].name[0] + CAST[MISSIONS[n].who].name.slice(1).toLowerCase()} on the map`); } else this.offer = -1;

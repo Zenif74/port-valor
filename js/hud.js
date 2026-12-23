@@ -200,7 +200,7 @@ function gunBlip(g, x, y, k) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('GUNS', x, y + 0.5); g.textBaseline = 'alphabetic';
 }
 function shopLayout() {
-  const w = Math.min(620, VW - 40), rowH = Math.min(86, (VH - 210) / 4), h = 150 + rowH * 4, x = VW / 2 - w / 2, y = VH / 2 - h / 2;
+  const w = Math.min(620, VW - 40), rowH = Math.min(86, (VH - 170) / 5), h = 150 + rowH * 5, x = VW / 2 - w / 2, y = VH / 2 - h / 2;
   return { x, y, w, h, rowH };
 }
 function drawShop() {
@@ -227,12 +227,14 @@ function drawShop() {
     ctx.textAlign = 'left'; ctx.fillStyle = locked ? '#777' : '#fff'; ctx.font = `20px ${FONT}`; ctx.fillText(wpn.name.toUpperCase(), x + 130, ry + rowH / 2 - 6);
     ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999';
     ctx.fillText(own ? `OWNED · ${player.ammo[k].mag} / ${player.ammo[k].res}` : locked ? 'LOCKED' : '$' + GUN_PRICE[k].toLocaleString('en-US'), x + 130, ry + rowH / 2 + 14);
-    const bw = Math.min(130, (w - 300) / 2), bh = Math.min(52, rowH - 22), by = ry + (rowH - 6 - bh) / 2;
+    const bw = Math.min(130, (w - 300) / 2), bh = Math.min(52, rowH - 12), by = ry + (rowH - 6 - bh) / 2;
     if (own) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'OWNED', null, false, null, k);
     else if (locked) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'LOCKED', null, false, null, k);
     else btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'BUY', '$' + GUN_PRICE[k], money >= GUN_PRICE[k], 'gun', k);
     btn(x + w - 24 - bw, by, bw, bh, '+1 MAG', own ? '$' + MAG_PRICE[k] : 'own it first', own && money >= MAG_PRICE[k] && player.ammo[k].res < wpn.res, 'ammo', k);
   }
+  const ty = y + 90 + 4 * rowH, tw = (w - 24 - 20) / 3; // car tools
+  for (let k = 0; k < 3; k++) { const own = player.tools[k], lk = toolLocked(k); btn(x + 12 + k * (tw + 10), ty, tw, Math.min(52, rowH - 8), SEC.names[k].toUpperCase(), own ? 'OWNED' : lk ? `CHAPTER ${SEC.chapter[k] + 1}` : '$' + SEC.price[k], !own && !lk && money >= SEC.price[k], 'tool', k); }
   if (shop.flash > 0) { shop.flash -= hudDt; ctx.globalAlpha = clamp(shop.flash * 2, 0, 1); ctx.textAlign = 'center'; ctx.font = 'bold 15px Arial'; ctx.fillStyle = '#ffe9a8'; ctx.fillText(shop.msg, VW / 2, y + h - 22); ctx.globalAlpha = 1; }
   else { ctx.textAlign = 'center'; ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#777'; ctx.fillText(touchOn() ? 'Tap outside to close' : 'Esc or click outside to close', VW / 2, y + h - 22); }
   shop.btns = btns;
@@ -241,7 +243,7 @@ function shopClick(mx, my) {
   const L = shopLayout();
   if (mx < L.x || mx > L.x + L.w || my < L.y || my > L.y + L.h) { closeShop(); return; }
   const b = shop.btns.find(q => mx > q.x && mx < q.x + q.w && my > q.y && my < q.y + q.h); if (!b) return;
-  if (b.act === 'close') closeShop(); else if (b.act === 'gun') buyGun(b.k); else if (b.act === 'ammo') buyAmmo(b.k);
+  if (b.act === 'close') closeShop(); else if (b.act === 'gun') buyGun(b.k); else if (b.act === 'ammo') buyAmmo(b.k); else if (b.act === 'tool') buyTool(b.k);
 }
 
 // ---------- full map, waypoint ----------
@@ -467,6 +469,7 @@ function drawHUD() {
     const by = T ? sy + 14 : VH - 70;
     const hpf = clamp(c.hp / c.T.hp, 0, 1); ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(22, by, 150, 8); ctx.fillStyle = hpf > 0.5 ? '#e0e0e0' : hpf > 0.25 ? '#f2c14e' : '#ff4a4a'; ctx.fillRect(23, by + 1, 148 * hpf, 6);
     ctx.font = 'bold 10px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#bbb'; ctx.fillText('VEHICLE', 22, by - 4);
+    if (c.trackT > 0) outlined('TRACKER ' + mmss(Math.ceil(c.trackT)), 22, T ? by + 34 : by - 22, 20, '#f2a83a', 'left');
   }
   // notices
   let ny = VW < 560 ? 22 + mR * 2 + (player.inCar ? 186 : 116) : 44;
@@ -489,7 +492,7 @@ function drawHUD() {
   // contextual hint (keyboard players; touch players get the HIJACK button)
   if (!T && !player.inCar && !player.seq && !player.dead && !gs) {
     const c = nearestEnterable();
-    if (c) { ctx.font = 'bold 14px Arial'; const t = c.driver ? 'Press F to hijack' : 'Press F to enter'; const w = ctx.measureText(t).width + 26; ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(22, VH - 58, w, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 35, VH - 37); }
+    if (c) { ctx.font = 'bold 14px Arial'; const t = c.driver ? 'Press F to hijack' : carLocked(c) ? `Keyless lock: needs a ${SEC.names[1]}` : 'Press F to enter'; const w = ctx.measureText(t).width + 26; ctx.fillStyle = 'rgba(0,0,0,.72)'; ctx.fillRect(22, VH - 58, w, 32); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.fillText(t, 35, VH - 37); }
   }
   // damage and low health: dark edges (no red flash)
   if (player.hurtFlash > 0) edgeShade(0.3, 0.8, player.hurtFlash * 0.75);

@@ -2,7 +2,7 @@
 // Offline support: after one visit the game loads and plays with no network.
 // The page and its scripts are cached together under one version, so an update never mixes old and new files.
 // CACHE_V is a hash of index.html and the 11 scripts. Refresh it before a deploy:  node tests/offline.js --stamp
-const CACHE_V = 'pv-1900581d95';
+const CACHE_V = 'pv-0ba9273955';
 const AUDIO_V = 'pv-audio-1'; // the music rarely changes and is 9.7 MB, so it has its own cache; raise this when a track changes
 // every path is relative to this file, so the game works from any folder (it is published at https://zenif74.github.io/port-valor/)
 const SHELL = ['./', 'js/core.js', 'js/audio.js', 'js/world.js', 'js/peds.js', 'js/cars.js', 'js/combat.js', 'js/hud.js', 'js/touch.js', 'js/story.js', 'js/main.js', 'js/menu.js'];
