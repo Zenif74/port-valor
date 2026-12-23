@@ -210,7 +210,7 @@ const STORY = {
   store() { STORE.set('pv.story', this.save); if (window.claude && window.claude.hot && window.claude.hot.snapshot) { /* registered in menu.js */ } },
   next() { const d = this.save.done; for (let i = 0; i < MISSIONS.length; i++) if (!d[i]) return i; return -1; },
   begin(idx, resume) {
-    this.on = true; this.load(); repLoad(this.save.rep); this.giveTools(); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
+    this.on = true; this.load(); repLoad(this.save.rep); this.giveTools(); loadHome(this.save); this.M = null; this.cut = null; this.subs = []; this.banner = null; this.title = null; this.failInfo = null;
     money = this.save.money; moneyShown = money; player.owned = this.save.owned.slice();
     if (this.save.ammo) this.save.ammo.forEach((a, i) => { player.ammo[i].mag = a[0]; player.ammo[i].res = a[1]; });
     else player.ammo.forEach((a, i) => { if (player.owned[i]) { a.mag = WEAP[i].mag; a.res = WEAP[i].res; } else { a.mag = 0; a.res = 0; } }); // saves from before ammo was stored
@@ -228,7 +228,7 @@ const STORY = {
   end() { this.cleanup(); this.removeContact(); this.on = false; this.M = null; this.cut = null; this.offer = -1; this.subs = []; this.banner = null; this.title = null; },
   setOffer(i, armed) { this.removeContact(); this.offer = i; this.armed = !!armed; },
   removeContact() { if (this.contact) { const k = peds.indexOf(this.contact); if (k >= 0) peds.splice(k, 1); this.contact = null; } },
-  persist() { this.save.money = money; this.save.rep = repSnap(); this.save.ammo = player.ammo.map(a => [a.mag, a.res]); this.save.owned = player.owned.slice(); this.store(); },
+  persist() { this.save.money = money; this.save.rep = repSnap(); saveHome(this.save); this.save.ammo = player.ammo.map(a => [a.mag, a.res]); this.save.owned = player.owned.slice(); this.store(); },
   // ----- per-frame -----
   update(dt) {
     if (this.banner) { this.banner.t -= dt; if (this.banner.t <= 0) { const cb = this.banner.cb; this.banner = null; if (cb) cb(); } }

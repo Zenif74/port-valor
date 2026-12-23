@@ -4,7 +4,11 @@ let money = 250, moneyShown = 250, frameNo = 0, timeScale = 1, started = false, 
 const cam = { x: 0, y: 0, zoom: 1, shake: 0 };
 const SPAWN = { x: XS[5] + PO, y: YS[5] + PO };
 
-const player = makePed(finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: '#4a3022', pantC: '#2f3e5c', shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }), SPAWN.x, SPAWN.y, false);
+// the player's clothes: a palette from the safehouse, kept in the save
+const OUTFITS = [['Road jacket', '#4a3022', '#2f3e5c'], ['Night shift', '#1f2228', '#17181b'], ['Coast', '#2b8a8a', '#d8cdb0'], ['Red line', '#8a1c1c', '#22252b'], ['Olive', '#4f5a2e', '#3a3328'], ['Grey day', '#8b9098', '#2f3e5c']];
+function playerLook(i) { return finishLook({ fem: false, skin: '#c99a72', hairC: '#1a1410', hair: 'short', top: 'jacket', topC: OUTFITS[i][1], pantC: OUTFITS[i][2], shoeC: '#151515', build: 1.06, sh: 1.06, acc: null, speed: 40 }); }
+
+const player = makePed(playerLook(0), SPAWN.x, SPAWN.y, false);
 Object.assign(player, { isPlayer: true, hp: 100, armor: 50, cur: 0, ammo: WEAP.map(w => ({ mag: w.mag, res: w.res })), fireCool: 0, reloadT: 0, inCar: null, seq: null, sinceHurt: 99, hurtFlash: 0, under: false, hidden: false, state: 'player', owned: [false, false, false, false], stepN: 0, punchT: 0 });
 player.cur = -1; player.ammo = WEAP.map(() => ({ mag: 0, res: 0 })); player.tools = [false, false, false]; // Slim Jim, Key Cloner, Scanner
 
@@ -467,7 +471,7 @@ function render() {
   if (!touchOn() || !started) { mouse.wx = cam.x + (mouse.x - VW / 2) / z; mouse.wy = cam.y + (mouse.y - VH / 2) / z; }
   drawGroundChunks(vx0, vy0, vx1, vy1);
   drawDecals(vx0, vy0, vx1, vy1);
-  drawMarkersGround();
+  drawMarkersGround(); drawHomeMark();
   drawPickups();
   const inView = (o, m) => o.x > vx0 - m && o.x < vx1 + m && o.y > vy0 - m && o.y < vy1 + m;
   for (const p of peds) if (p.dead && inView(p, 30)) drawPed(p);
@@ -542,7 +546,7 @@ const SAVE = { t: 0, last: null, wait: 0.5, every: 20, posT: 0 };
 const SAFE = { at: null, t: 0 };
 function saveSoon() { if (SAVE.t <= 0) SAVE.t = SAVE.wait; }
 function saveSig() {
-  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s + player.tools;
+  let s = money + '|' + player.cur + '|'; for (let i = 0; i < player.ammo.length; i++) s += (player.owned[i] ? 1 : 0) + ':' + player.ammo[i].res + ','; return s + player.tools + HOME.stash + ':' + HOME.outfit;
 }
 function saveTick(dt) {
   if (!started) return;
@@ -583,7 +587,7 @@ function flushSave() {
   SAVE.t = 0; SAVE.posT = 0; if (!started) return;
   if (gameMode === 'story' && STORY.save) { STORY.save.pos = posSnap(); STORY.persist(); }
   else if (gameMode === 'free') { // pv.free: the free-roam wallet, the guns bought with it, and the place
-    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); f.rep = repSnap(); f.tools = player.tools.slice(); STORE.set('pv.free', f);
+    const f = STORE.save('pv.free') || { v: SAVE_V }; f.money = money; f.owned = player.owned.slice(); f.ammo = player.ammo.map(a => [a.mag, a.res]); f.pos = posSnap(); f.rep = repSnap(); f.tools = player.tools.slice(); saveHome(f); STORE.set('pv.free', f);
   } else return;
   STORE.set('pv.last', gameMode); askPersist();
 }
@@ -771,7 +775,7 @@ function initCashiers() {
 function nearStore() {
   const P = player; if (P.inCar || P.seq || P.dead || !started) return null;
   for (const s of GUNSTORES) if (hyp(P.x - s.x, P.y - s.y) < 35) return s;
-  return null;
+  const h = homeSpot(); return h && hyp(P.x - h.x, P.y - h.y) < 35 ? h : null;
 }
 function faceCashiers() { // cashiers face the street, and turn to the player when they come close
   for (const s of GUNSTORES) {
@@ -781,8 +785,24 @@ function faceCashiers() { // cashiers face the street, and turn to the player wh
   }
 }
 function storeLocked(k) { return gameMode === 'story' && !player.owned[k]; }
-function openShop(s) { if (shop.open) return; shop.open = true; shop.store = s; shop.msg = ''; shop.flash = 0; touchReset(); mouse.down = false; wheel.open = false; SND.ui(); }
+function openShop(s) {
+  if (shop.open) return; if (s.home && wanted > 0) { notify('Lose the cops before going home'); return; }
+  shop.open = true; shop.store = s; shop.msg = ''; shop.flash = 0; touchReset(); mouse.down = false; wheel.open = false; SND.ui(); }
 function closeShop() { if (!shop.open) return; shop.open = false; shop.store = null; last = performance.now(); SND.uiBack(); }
+// ---------- safehouse ----------
+// A door near the free-roam spawn, and Cal's home in the story: heal, change clothes, put cash away, see where you stand.
+// It opens in the gun store's window (shop.store.home), so it pauses the world and closes the same way. None in the daily run.
+const HOME = { stash: 0, outfit: 0, free: { home: true, x: SPAWN.x + 120, y: SPAWN.y }, story: null };
+function homeSpot() { if (gameMode === 'free') return HOME.free; if (gameMode !== 'story') return null; return HOME.story || (HOME.story = { home: true, x: LOC.home.x, y: LOC.home.y }); }
+function wear(i) { HOME.outfit = OUTFITS[i] ? i : 0; player.look = playerLook(HOME.outfit); }
+function loadHome(s) { s = s || {}; HOME.stash = Math.floor(clamp(+s.stash || 0, 0, 1e9)); wear(+s.outfit || 0); } // from a save; anything malformed falls back to nothing stashed and the first outfit
+function saveHome(s) { s.stash = HOME.stash; s.outfit = HOME.outfit; }
+function homeHeal() { if (player.hp >= 100) return; player.hp = 100; SND.ui(); shopMsg('Rested. Health is full'); }
+function homeWear() { wear((HOME.outfit + 1) % OUTFITS.length); saveSoon(); SND.ui(); shopMsg(OUTFITS[HOME.outfit][0]); }
+function homeCash(put) { // the hospital takes its share of the cash in hand, never of the stash
+  const n = put ? money : HOME.stash; if (n <= 0) return; money += put ? -n : n; HOME.stash += put ? n : -n; saveSoon(); SND.cash(); shopMsg(`$${n.toLocaleString('en-US')} ${put ? 'put away' : 'taken out'}`);
+}
+
 function toolLocked(k) { return gameMode === 'story' && !player.tools[k]; } // story: tools come from chapters, like the guns
 function buyTool(k) {
   if (player.tools[k]) return;
@@ -848,11 +868,11 @@ window.__pvProbe = function () {
   let cops = 0, down = 0; for (const p of peds) { if (p.dead) down++; else if (p.isCop) cops++; }
   return {
     v: 1, state: !started ? 'menu' : frozen ? 'paused' : gameMode, mode: gameMode,
-    overlay: DESK.on ? 'notes' : shop.open ? 'shop' : fmap.open ? 'map' : paused ? 'pause' : STORY.cut ? 'cutscene' : wheel.open ? 'wheel' : null,
+    overlay: DESK.on ? 'notes' : shop.open ? (shop.store && shop.store.home ? 'safehouse' : 'shop') : fmap.open ? 'map' : paused ? 'pause' : STORY.cut ? 'cutscene' : wheel.open ? 'wheel' : null,
     time: r2(gameTime), frame: frameNo,
     x: r2(player.x), y: r2(player.y), angle: r2(player.a), health: r2(player.hp), armour: r2(player.armor), dead: !!player.dead, action: player.seq ? player.seq.type + ':' + player.seq.phase : null,
     weapon: player.cur, ammo: player.ammo.map(a => [a.mag, a.res]), owned: player.owned.slice(), money, wanted, heat: r2(heat),
-    inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp), security: c.T.sec, tracker: c.trackT === null ? null : r2(c.trackT) } : null, tools: player.tools.slice(),
+    inCar: !!c, car: c ? { type: c.type, x: r2(c.x), y: r2(c.y), angle: r2(c.a), speed: r2(c.speed), hp: r2(c.hp), security: c.T.sec, tracker: c.trackT === null ? null : r2(c.trackT) } : null, tools: player.tools.slice(), stash: HOME.stash, outfit: HOME.outfit,
     mission: M ? { id: M.def.id, index: M.idx, step: M.i, steps: M.def.steps.length, type: M.s ? M.s.t : null, objective: STORY.objective() } : null, offer: STORY.offer, failed: STORY.failInfo ? STORY.failInfo.reason : null,
     profile: { tier: profTier(), name: PROF.tiers[profTier()], score: r2(PRO.score), civilians: PRO.civ, police: PRO.cop, alreadyDown: PRO.down, reckless: PRO.reckless, locked: PRO.lock },
     peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],

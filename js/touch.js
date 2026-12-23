@@ -64,7 +64,7 @@ function touchButtons() {
     if (player.inCar.isCop) L.push({ id: 'siren', x: bx - 96, y: by - 56, r: 26, label: 'SIREN', key: 'KeyG' });
   } else if (!player.seq) {
     const c = nearStore() ? null : nearestEnterable();
-    if (nearStore()) L.push({ id: 'shop', x: bx, y: by, r: 42, label: 'SHOP', key: 'KeyF', hot: true });
+    if (nearStore()) L.push({ id: 'shop', x: bx, y: by, r: 42, label: nearStore().home ? 'HOME' : 'SHOP', key: 'KeyF', hot: true });
     if (c) L.push({ id: 'enter', x: bx, y: by, r: 42, label: c.driver ? 'HIJACK' : carLocked(c) ? 'LOCKED' : 'ENTER', key: 'KeyF', hot: true });
     L.push({ id: 'reload', x: bx - 96, y: by + 34, r: 30, label: 'RELOAD', key: 'KeyR' });
     L.push({ id: 'sprint', x: bx - 170, y: by + 96, r: 27, label: 'RUN', hold: 'ShiftLeft' });
@@ -203,6 +203,6 @@ function drawOnePad(ring) {
     if (!on) { ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = `13px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(player.cur < 0 ? 'DRAG · TAP TO PUNCH' : 'DRAG · TAP TO SHOOT', cx, cy + 66); }
   }
   // what a swipe up does right now
-  const c = car || player.seq ? null : nearestEnterable(), t = car ? 'SWIPE UP: GET OUT' : player.seq ? '' : nearStore() ? 'SWIPE UP: GUN STORE' : c ? (c.driver ? 'SWIPE UP: TAKE CAR' : carLocked(c) ? 'NEEDS A KEY CLONER' : 'SWIPE UP: GET IN') : '';
+  const c = car || player.seq ? null : nearestEnterable(), t = car ? 'SWIPE UP: GET OUT' : player.seq ? '' : nearStore() ? (nearStore().home ? 'SWIPE UP: SAFEHOUSE' : 'SWIPE UP: GUN STORE') : c ? (c.driver ? 'SWIPE UP: TAKE CAR' : carLocked(c) ? 'NEEDS A KEY CLONER' : 'SWIPE UP: GET IN') : '';
   if (t) { ctx.font = `15px ${FONT}`; const w = ctx.measureText(t).width + 26, y = cy - 74; ctx.fillStyle = car ? 'rgba(0,0,0,.4)' : 'rgba(242,168,58,.9)'; rr(ctx, cx - w / 2, y - 14, w, 28, 14); ctx.fill(); ctx.fillStyle = car ? '#fff' : '#111'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, cx, y + 1); ctx.textBaseline = 'alphabetic'; }
 }

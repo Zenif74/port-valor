@@ -116,6 +116,7 @@ function helpPanel() {
   <dt>EXIT while driving</dt><dd>Over walking pace, you bail out and tumble. The car keeps rolling.</dd>
   <dt>Minimap</dt><dd>Tap it for the full map. Tap the map to set a waypoint, tap a marker for details.</dd>
   <dt>Gun store door</dt><dd>Tap TAP TO ENTER GUN STORE (or SHOP) to buy guns and ammo.</dd>
+  <dt>Safehouse</dt><dd>The house sign near where you start. Tap the prompt to heal, change clothes or stash cash.</dd>
   <dt>DRIFT · BRAKE</dt><dd>Handbrake and brake or reverse.</dd>
   <dt>Weapon box</dt><dd>Tap it, then tap a weapon on the wheel.</dd>
   <dt>II</dt><dd>Pause, next to the minimap.</dd>
@@ -127,6 +128,7 @@ function helpPanel() {
   <dt>F or E</dt><dd>Enter, hijack or get out. Press it at speed to bail out of a moving car.</dd>
   <dt>Click the minimap</dt><dd>Full map: click to set a waypoint, drag to pan, scroll to zoom.</dd>
   <dt>F at a gun store</dt><dd>Walk up to the door and press F to buy guns, ammo and car tools.</dd>
+  <dt>F at the safehouse</dt><dd>The house sign near where you start: heal, change clothes, stash cash.</dd>
   <dt>0 · \`</dt><dd>Fists. You start unarmed; punches knock people down.</dd>
   <dt>Tab · 1-4</dt><dd>Weapon wheel or quick select. R reloads.</dd>
   <dt>H · G · Q</dt><dd>Horn, police siren, radio station (VALOR WAVE, K-PORT 104.5, HARBOR FM, off).</dd>
@@ -152,9 +154,9 @@ function startMode(mode, idx, resume) {
   SAVE.last = null; SAVE.t = 0;
   if (mode === 'free') {
     const fr = STORE.save('pv.free'); // D1: free roam has its own wallet; absent or old saves start at $250
-    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); repLoad(fr && fr.rep); loadTools(fr && fr.tools); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
+    STORY.end(); money = fr && typeof fr.money === 'number' && fr.money >= 0 ? fr.money : 250; moneyShown = money; loadFreeLoadout(fr); repLoad(fr && fr.rep); loadTools(fr && fr.tools); loadHome(fr); player.cur = -1; // guns bought in free roam are kept, fists stay equipped at start
     player.x = SPAWN.x; player.y = SPAWN.y; cam.x = SPAWN.x; cam.y = SPAWN.y; if (resume && fr) placeAt(fr.pos); notify(resume ? 'Welcome back' : 'Free roam · the city is yours');
-  } else if (mode === 'daily') { repLoad(null); loadTools(null); dailyStart(); notify(`Daily run \u00b7 ${mmss(DAILY.len)} or one knock-out`);
+  } else if (mode === 'daily') { repLoad(null); loadTools(null); loadHome(null); dailyStart(); notify(`Daily run \u00b7 ${mmss(DAILY.len)} or one knock-out`);
   } else { STORY.begin(idx === -1 ? undefined : idx, resume); if (idx === -1) STORY.offer = -1; }
   populate(player.x, player.y); checkReset(); SAVE.posT = SAVE.every - 2; if (PROG.mystery && mode !== 'daily') EVENT.wait = 8;
 }

@@ -72,6 +72,7 @@ function drawMinimap() {
   ctx.save(); ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.drawImage(MM, -(f.x - WX0) * MMS, -f.y * MMS); ctx.restore();
   const M = (x, y) => [cx + (x - f.x) * MMS * zoom, cy + (y - f.y) * MMS * zoom];
   for (const s of GUNSTORES) { const p = M(s.x, s.y); if (hyp(p[0] - cx, p[1] - cy) < R - 8) gunBlip(ctx, p[0], p[1], 1); }
+  const hm = homeSpot(); if (hm) { const p = M(hm.x, hm.y); if (hyp(p[0] - cx, p[1] - cy) < R - 8) houseIcon(ctx, p[0], p[1], 0.7, HOMECOL); }
   if (WAYPOINT) {
     if (!storyRoute()) drawRoute(M, f, WAYPOINT, '#c77dff');
     let q = M(WAYPOINT.x, WAYPOINT.y); const dx = q[0] - cx, dy = q[1] - cy, d = hyp(dx, dy); if (d > R - 8) q = [cx + dx / d * (R - 8), cy + dy / d * (R - 8)];
@@ -227,11 +228,11 @@ function shopLayout() {
   return { x, y, w, h, rowH };
 }
 function drawShop() {
-  const L = shopLayout(), { x, y, w, h, rowH } = L, btns = [];
+  const home = !!(shop.store && shop.store.home), L = shopLayout(), { x, y, w, h, rowH } = L, btns = [];
   ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, 0, VW, VH);
-  ctx.fillStyle = 'rgba(16,16,18,.95)'; rr(ctx, x, y, w, h, 14); ctx.fill(); ctx.strokeStyle = '#d8402f'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.font = `30px ${FONT}`; ctx.fillText('PORT VALOR GUNS', x + 24, y + 48);
-  ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999'; ctx.fillText((shop.store ? shop.store.area + ' · ' : '') + (gameMode === 'story' ? 'Story: only guns you have been given are for sale' : 'Cash only, no questions'), x + 24, y + 70);
+  ctx.fillStyle = 'rgba(16,16,18,.95)'; rr(ctx, x, y, w, h, 14); ctx.fill(); ctx.strokeStyle = home ? HOMECOL : '#d8402f'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.font = `30px ${FONT}`; ctx.fillText(home ? 'SAFEHOUSE' : 'PORT VALOR GUNS', x + 24, y + 48);
+  ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999'; ctx.fillText(home ? 'Nobody looks for you here' : (shop.store ? shop.store.area + ' · ' : '') + (gameMode === 'story' ? 'Story: only guns you have been given are for sale' : 'Cash only, no questions'), x + 24, y + 70);
   moneyShown = lerp(moneyShown, money, 0.15); if (Math.abs(moneyShown - money) < 1) moneyShown = money;
   outlined('$' + Math.round(moneyShown).toLocaleString('en-US'), x + w - 70, y + 50, 30, '#73d873', 'right', '#0d2a0d');
   const cb = { x: x + w - 54, y: y + 16, w: 38, h: 38, act: 'close' }; btns.push(cb);
@@ -243,13 +244,13 @@ function drawShop() {
     if (sub) { ctx.font = 'bold 11px Arial'; ctx.fillStyle = on ? 'rgba(255,255,255,.8)' : '#666'; ctx.fillText(sub, bx + bw / 2, by + bh / 2 + 13); }
     btns.push({ x: bx, y: by, w: bw, h: bh, act, k, on });
   };
-  for (let k = 0; k < 4; k++) {
+  if (home) drawHome(L, btn); else for (let k = 0; k < 4; k++) {
     const ry = y + 90 + k * rowH, wpn = WEAP[k], own = player.owned[k], locked = storeLocked(k);
     ctx.fillStyle = k % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.06)'; ctx.fillRect(x + 12, ry, w - 24, rowH - 6);
     weaponIcon(ctx, k, x + 70, ry + rowH / 2 - 4, Math.min(0.75, rowH / 110), locked ? '#4a4a4a' : '#eee');
-    ctx.textAlign = 'left'; ctx.fillStyle = locked ? '#777' : '#fff'; ctx.font = `20px ${FONT}`; ctx.fillText(wpn.name.toUpperCase(), x + 130, ry + rowH / 2 - 6);
+    ctx.textAlign = 'left'; ctx.fillStyle = locked ? '#777' : '#fff'; ctx.font = `${rowH < 60 ? 15 : 20}px ${FONT}`; ctx.fillText(wpn.name.toUpperCase(), x + 130, ry + rowH / 2 - (rowH < 60 ? 4 : 6));
     ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#999';
-    ctx.fillText(own ? `OWNED · ${player.ammo[k].mag} / ${player.ammo[k].res}` : locked ? 'LOCKED' : '$' + GUN_PRICE[k].toLocaleString('en-US'), x + 130, ry + rowH / 2 + 14);
+    ctx.fillText(own ? `OWNED · ${player.ammo[k].mag} / ${player.ammo[k].res}` : locked ? 'LOCKED' : '$' + GUN_PRICE[k].toLocaleString('en-US'), x + 130, ry + rowH / 2 + (rowH < 60 ? 11 : 14));
     const bw = Math.min(130, (w - 300) / 2), bh = Math.min(52, rowH - 12), by = ry + (rowH - 6 - bh) / 2;
     if (own) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'OWNED', null, false, null, k);
     else if (locked) btn(x + w - 24 - bw * 2 - 10, by, bw, bh, 'LOCKED', null, false, null, k);
@@ -257,16 +258,35 @@ function drawShop() {
     btn(x + w - 24 - bw, by, bw, bh, '+1 MAG', own ? '$' + MAG_PRICE[k] : 'own it first', own && money >= MAG_PRICE[k] && player.ammo[k].res < wpn.res, 'ammo', k);
   }
   const ty = y + 90 + 4 * rowH, tw = (w - 24 - 20) / 3; // car tools
-  for (let k = 0; k < 3; k++) { const own = player.tools[k], lk = toolLocked(k); btn(x + 12 + k * (tw + 10), ty, tw, Math.min(52, rowH - 8), SEC.names[k].toUpperCase(), own ? 'OWNED' : lk ? `CHAPTER ${SEC.chapter[k] + 1}` : '$' + SEC.price[k], !own && !lk && money >= SEC.price[k], 'tool', k); }
+  if (!home) for (let k = 0; k < 3; k++) { const own = player.tools[k], lk = toolLocked(k); btn(x + 12 + k * (tw + 10), ty, tw, Math.min(52, rowH - 8), SEC.names[k].toUpperCase(), own ? 'OWNED' : lk ? `CHAPTER ${SEC.chapter[k] + 1}` : '$' + SEC.price[k], !own && !lk && money >= SEC.price[k], 'tool', k); }
   if (shop.flash > 0) { shop.flash -= hudDt; ctx.globalAlpha = clamp(shop.flash * 2, 0, 1); ctx.textAlign = 'center'; ctx.font = 'bold 15px Arial'; ctx.fillStyle = '#ffe9a8'; ctx.fillText(shop.msg, VW / 2, y + h - 22); ctx.globalAlpha = 1; }
   else { ctx.textAlign = 'center'; ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#777'; ctx.fillText(touchOn() ? 'Tap outside to close' : 'Esc or click outside to close', VW / 2, y + h - 22); }
   shop.btns = btns;
+}
+const HOMECOL = '#4fa3c7';
+function drawHome(L, btn) { // five rows: health, clothes, cash, profile, next unlock
+  const { x, y, w, rowH } = L, bw = Math.min(130, (w - 300) / 2), bh = Math.min(52, rowH - 12), g = nextGoal(), t = profTier(), O = OUTFITS[HOME.outfit];
+  const rows = [['HEALTH', `${Math.ceil(player.hp)} of 100`], ['CLOTHES', O[0]], ['STASH', '$' + HOME.stash.toLocaleString('en-US') + ' put away'], ['CRIMINAL PROFILE', `${PROF.tiers[t]} \u00b7 bystanders hurt ${PRO.civ} \u00b7 police hurt ${PRO.cop}`], ['NEXT', g.text]];
+  rows.forEach(([a, b], k) => {
+    const ry = y + 90 + k * rowH, by = ry + (rowH - 6 - bh) / 2, rx = x + w - 24 - bw, mid = ry + rowH / 2;
+    ctx.fillStyle = k % 2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.06)'; ctx.fillRect(x + 12, ry, w - 24, rowH - 6);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `${rowH < 60 ? 15 : 20}px ${FONT}`; ctx.fillText(a, x + 30, mid - (rowH < 60 ? 4 : 6)); ctx.font = 'bold 12px Arial'; ctx.fillStyle = '#aaa'; ctx.fillText(b, x + 30, mid + (rowH < 60 ? 11 : 14));
+    if (k === 0) btn(rx, by, bw, bh, 'HEAL', player.hp >= 100 ? 'full health' : 'free', player.hp < 100, 'heal', 0);
+    if (k === 1) { btn(rx, by, bw, bh, 'CHANGE', `${HOME.outfit + 1} of ${OUTFITS.length}`, true, 'wear', 0); ctx.fillStyle = O[1]; ctx.fillRect(rx - 62, mid - 17, 24, 28); ctx.fillStyle = O[2]; ctx.fillRect(rx - 38, mid - 17, 24, 28); ctx.strokeStyle = '#888'; ctx.lineWidth = 1; ctx.strokeRect(rx - 62, mid - 17, 48, 28); }
+    if (k === 2) { btn(rx - bw - 10, by, bw, bh, 'STASH ALL', '$' + money.toLocaleString('en-US'), money > 0, 'stash', 0); btn(rx, by, bw, bh, 'TAKE ALL', '$' + HOME.stash.toLocaleString('en-US'), HOME.stash > 0, 'take', 0); }
+    if (k === 4) { const mw = 130, mx = x + w - 24 - mw; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(mx, mid - 6, mw, 8); ctx.fillStyle = '#f2a83a'; ctx.fillRect(mx + 1, mid - 5, (mw - 2) * clamp(g.k, 0, 1), 6); }
+  });
+}
+function houseIcon(g, x, y, k, col) { g.fillStyle = col; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); for (const [a, b] of [[0, -7], [8, 0], [5, 0], [5, 7], [-5, 7], [-5, 0], [-8, 0]]) g.lineTo(x + a * k, y + b * k); g.closePath(); g.stroke(); g.fill(); }
+function drawHomeMark() { // on the pavement in front of the door
+  const h = homeSpot(); if (!h || !onScreen(h.x, h.y, 60)) return; ctx.globalAlpha = 0.85; ctx.strokeStyle = HOMECOL; ctx.lineWidth = 2.5; circ(ctx, h.x, h.y, 17); ctx.stroke(); ctx.globalAlpha = 1; houseIcon(ctx, h.x, h.y, 1.1, '#e8f4fa');
 }
 function shopClick(mx, my) {
   const L = shopLayout();
   if (mx < L.x || mx > L.x + L.w || my < L.y || my > L.y + L.h) { closeShop(); return; }
   const b = shop.btns.find(q => mx > q.x && mx < q.x + q.w && my > q.y && my < q.y + q.h); if (!b) return;
   if (b.act === 'close') closeShop(); else if (b.act === 'gun') buyGun(b.k); else if (b.act === 'ammo') buyAmmo(b.k); else if (b.act === 'tool') buyTool(b.k);
+  else if (b.act === 'heal') homeHeal(); else if (b.act === 'wear') homeWear(); else if (b.act === 'stash') homeCash(true); else if (b.act === 'take') homeCash(false);
 }
 
 // ---------- full map, waypoint ----------
@@ -343,6 +363,7 @@ function drawFullMap() {
   for (const [t, x, y] of [['UPTOWN', 3800, 1200], ['DOWNTOWN', 3800, 3900], ['SUBURBS', 3800, 6500], ['VALOR BEACH', -480, 2400], ['HARBOR', -250, 6550]]) { const p = mapToScreen(x, y); ctx.fillText(t, p[0], p[1]); }
   // gun stores
   for (const s of GUNSTORES) { const p = mapToScreen(s.x, s.y); gunBlip(ctx, p[0], p[1], 1.5); }
+  const hm = homeSpot(); if (hm) { const p = mapToScreen(hm.x, hm.y); houseIcon(ctx, p[0], p[1], 1.2, HOMECOL); }
   // story markers
   const pulse = 1 + Math.sin(fmap.t * 6) * 0.15;
   for (const g of mapMissionGroups()) {
@@ -519,7 +540,7 @@ function drawHUD() {
   shopPromptRect = null;
   const gs = !shop.open ? nearStore() : null;
   if (gs) {
-    drew('prompt'); const t = T ? 'TAP TO ENTER GUN STORE' : 'PRESS F TO ENTER GUN STORE';
+    drew('prompt'); const t = (T ? 'TAP TO ENTER ' : 'PRESS F TO ENTER ') + (gs.home ? 'SAFEHOUSE' : 'GUN STORE');
     ctx.font = `22px ${FONT}`; const w = ctx.measureText(t).width + 44, h = 46, x = VW / 2 - w / 2, y = VH - (T ? 190 : 120);
     shopPromptRect = { x, y, w, h };
     ctx.fillStyle = 'rgba(0,0,0,.78)'; rr(ctx, x, y, w, h, 10); ctx.fill(); ctx.strokeStyle = '#d8402f'; ctx.lineWidth = 2; ctx.stroke();
