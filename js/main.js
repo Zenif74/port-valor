@@ -150,7 +150,7 @@ function runSeq(dt) {
           const d = makePed(c.driver.look, 0, 0, c.driver.isCop); d.state = 'dragged'; d.pose = 'flail'; S.drv = d; peds.push(d);
           const wasCop = c.isCop;
           if (copsWitness(player.x, player.y, 600) || wasCop) crime(wasCop ? 'copcar' : 'hijack');
-          c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack', true);
+          c.driver = null; alertPeds(c.x, c.y, 200, false, 'hijack', true); distAdd(c.x, c.y, 'hijack');
           next('grab');
         } else next(wantsScan(c) ? 'scan' : 'enter');
       }
@@ -266,7 +266,7 @@ function handleShooting(dt) {
   addP('smoke', ox, oy, Math.cos(ang) * 30, Math.sin(ang) * 30, 0.6, 0.6, 3, 10, 170);
   if (!player.inCar) { SND.shell(player.x, player.y); } if (!player.inCar) addP('shell', player.x + Math.cos(ang) * 8, player.y + Math.sin(ang) * 8, -Math.sin(ang) * rand(60, 110) + rand(-20, 20), Math.cos(ang) * rand(60, 110) + rand(-20, 20), 2.5, 2.5, 0, 0, 0, 0, rand(0, TAU));
   SND.shot(player.cur, ox, oy); camKick(w.recoil);
-  alertPeds(ox, oy, 480);
+  alertPeds(ox, oy, 480); distAdd(ox, oy, 'shot');
   if (wanted === 0 && copsWitness(ox, oy, 520)) crime('shots');
   if (wanted > 0) POL.fired = true; // D2: from now on every cop may shoot
   if (am.mag === 0 && am.res > 0) startReload();
@@ -361,9 +361,10 @@ let spawnT = 0, zoomMul = 1;
 function manage(dt) {
   spawnT -= dt; if (spawnT > 0) return; spawnT = 0.12;
   const f = player.inCar || player, d = distAt(f.x, f.y);
-  const pedTarget = Math.round([64, 44, 22][d] * Q.ped), carTarget = Math.round([30, 24, 15][d] * Q.car);
+  const pedTarget = Math.round([64, 44, 22][d] * Q.ped), hot = DIST[areaIdx(f.x, f.y)] / 100, carTarget = Math.round([30, 24, 15][d] * Q.car * (1 - DISTM.traffic * hot));
   let np = 0; for (const p of peds) if (!p.dead && !p.isCop) np++;
   for (let k = 0; k < 6 && np < pedTarget; k++) if (spawnPed(f.x, f.y)) np++;
+  if (hot > 0) { const want = Math.round(DISTM.cops * hot); let n = 0; for (const p of peds) if (p.isCop && !p.dead) n++; if (n < want) spawnPed(f.x, f.y, false, true); } // extra foot patrols, one at a time
   let nc = 0; for (const c of cars) if (c.temp && c.driver && c.ai && c.ai.mode === 'traffic') nc++;
   for (let k = 0; k < 4 && nc < carTarget; k++) if (spawnTraffic(f.x, f.y)) nc++;
   for (let i = peds.length - 1; i >= 0; i--) {
@@ -403,7 +404,7 @@ function update(dt) {
     }
   }
   carCar(); carPeds();
-  pedThreats(dt); profTick(dt);
+  pedThreats(dt); profTick(dt); distTick(dt);
   for (const p of peds) updatePed(p, dt);
   // ped separation: sort-and-sweep on x (O(n log n) plus close pairs) instead of testing every pair
   const SP = sepList; SP.length = 0;
@@ -876,6 +877,7 @@ window.__pvProbe = function () {
     profile: { tier: profTier(), name: PROF.tiers[profTier()], score: r2(PRO.score), civilians: PRO.civ, police: PRO.cop, alreadyDown: PRO.down, reckless: PRO.reckless, locked: PRO.lock },
     peds: peds.length, cops, down, cars: cars.length, particles: parts.length, district: AREAS[areaIdx((c || player).x, (c || player).y)],
     hud: { density: SET.discreet ? 'discreet' : hudDensity(), drawn: HUDL.drawn.slice() },
+    districts: { Downtown: r2(DIST[0]), Uptown: r2(DIST[1]), Suburbs: r2(DIST[2]), Coast: r2(DIST[3]) },
     renderScale: RS, dpr: r2(DPR), quality: Q.name,
   };
 };

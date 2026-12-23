@@ -53,7 +53,7 @@ function profAdd(d) {
 const DOWNED = { ragdoll: 1, getup: 1, cower: 1, handsup: 1, dragged: 1 }; // no longer a threat to anyone
 function profHit(p, kind, downed) { // kind: 'out' (knocked out) or 'reckless' (clipped by the player's car); gang members and mission targets do not count
   if (p.gang || p.npc || p === player) return; PRO.calmT = 0;
-  if (kind === 'reckless') { if (p.isCop) return; PRO.reckless++; profAdd(PROF.add.reckless); return; }
+  if (kind === 'reckless') { if (p.isCop) return; PRO.reckless++; distAdd(p.x, p.y, 'clip'); profAdd(PROF.add.reckless); return; }
   PRO[p.isCop ? 'cop' : 'civ']++; if (downed) PRO.down++; profAdd((p.isCop ? PROF.add.cop : PROF.add.civ) + (downed ? PROF.add.down : 0));
 }
 function profTick(dt) {
@@ -64,12 +64,25 @@ function profTick(dt) {
     p.knew = true; if (Math.random() < k) reactPed(p, 'known', player.x, player.y);
   }
 }
-function knownShare() { return PROF.know[profTier()]; }
-function repSnap() { return { score: Math.round(PRO.score * 10) / 10, civ: PRO.civ, cop: PRO.cop, down: PRO.down, reckless: PRO.reckless, lock: PRO.lock }; }
+function knownShare() { const f = player; return Math.max(PROF.know[profTier()], DIST[areaIdx(f.x, f.y)] / 100 * DISTM.know); }
+function repSnap() { return { score: Math.round(PRO.score * 10) / 10, civ: PRO.civ, cop: PRO.cop, down: PRO.down, reckless: PRO.reckless, lock: PRO.lock, dist: DIST.map(v => Math.round(v * 10) / 10) }; }
 function repLoad(r) { // from a save; anything missing or malformed starts clean
   r = r && typeof r === 'object' ? r : {}; const n = (v, m) => clamp(+v || 0, 0, m); PRO.score = n(r.score, 100); PRO.lock = r.lock === true || PRO.score >= PROF.at[4]; if (PRO.lock) PRO.score = Math.max(PRO.score, PROF.at[4]);
   for (const k of ['civ', 'cop', 'down', 'reckless']) PRO[k] = Math.floor(n(r[k], 1e6)); PRO.calmT = 0; PRO.knowT = 0;
+  for (let i = 0; i < 4; i++) DIST[i] = n(Array.isArray(r.dist) ? r.dist[i] : 0, 100);
 }
+
+// ---------- district memory ----------
+// Each district (AREAS: Downtown, Uptown, Suburbs, Coast) keeps a violence score from 0 to 100 for what the player did there.
+// It halves every `half` seconds of play. The higher it is, the more police patrol on foot, the more passers-by recognise the
+// player, and the fewer cars are about. At 0 a district is exactly as it always was.
+const DISTM = { half: 240, add: { civ: 10, cop: 12, gang: 4, clip: 3, boom: 8, punch: 1, hijack: 2, shot: 0.3 },
+  cops: 8, know: 0.6, traffic: 0.35, // at 100: foot patrols kept around the player, share of passers-by who recognise them, share of the traffic that stays away
+  tense: 25, hot: 60 };              // words for the HUD, and one notice when a district turns hot
+const DIST = [0, 0, 0, 0]; let distT = 0;
+function distAdd(x, y, kind) { const i = areaIdx(x, y), a = DIST[i]; DIST[i] = Math.min(100, a + DISTM.add[kind]); if (a < DISTM.hot && DIST[i] >= DISTM.hot && started) notify(`${AREAS[i]} remembers you: more police on foot`); }
+function distWord(v) { return v >= DISTM.hot ? 'hot' : v >= DISTM.tense ? 'tense' : 'calm'; }
+function distTick(dt) { distT += dt; if (distT < 1) return; const k = Math.pow(0.5, distT / DISTM.half); distT = 0; for (let i = 0; i < 4; i++) DIST[i] = DIST[i] < 0.05 ? 0 : DIST[i] * k; }
 
 // ---------- effects ----------
 // Particles and tracers are pooled: expired objects go to a free list and are refilled, so a gunfight allocates nothing per shot.
@@ -95,7 +108,7 @@ function koStars(x, y) { for (let k = 0; k < 5; k++) { const a = k * TAU / 5 + r
 function sparks(x, y, dx, dy, n) { for (let i = 0; i < n; i++) addP('spark', x, y, -dx * rand(60, 220) + rand(-120, 120), -dy * rand(60, 220) + rand(-120, 120), rand(0.1, 0.3), 0.3); addP('dust', x, y, -dx * 20, -dy * 20, 0.5, 0.5, 3); }
 function floatText(x, y, text, col) { floats.push({ x, y, text, col: col || '#7ee07e', life: 1.4 }); }
 function explode(x, y, src) {
-  SND.boom(x, y); camKick(20 * vol(x, y));
+  SND.boom(x, y); camKick(20 * vol(x, y)); if (src === player) distAdd(x, y, 'boom');
   addP('flash', x, y, 0, 0, 0.25, 0.25, 90, 0, 0, 0);
   for (let i = 0; i < 30; i++) addP('fire', x + rand(-15, 15), y + rand(-15, 15), rand(-160, 160), rand(-160, 160), rand(0.4, 1.0), 1, rand(8, 18));
   for (let i = 0; i < 24; i++) addP('smoke', x + rand(-20, 20), y + rand(-20, 20), rand(-60, 60), rand(-60, 60), rand(1.5, 3), 3, rand(10, 18), 14, 40);
@@ -198,7 +211,7 @@ function meleeHit(src) {
   }
   if (!best) { SND.whoosh(src.x, src.y); return null; }
   const ux = (best.x - src.x) / (bd || 1), uy = (best.y - src.y) / (bd || 1);
-  SND.punch(best.x, best.y); camKick(2.5);
+  SND.punch(best.x, best.y); camKick(2.5); if (src === player) distAdd(best.x, best.y, 'punch');
   addP('impact', best.x - ux * 4, best.y - uy * 4, 0, 0, 0.2, 0.2, 8);
   best.x += ux * 5; best.y += uy * 5; best.flinch = 0.2;
   if (best.npc) { best.a = Math.atan2(-uy, -ux); return best; } // mission contacts react but cannot be beaten (guns cannot hurt them either)
@@ -217,7 +230,7 @@ function hurtPed(p, dmg, dx, dy, by) {
   else if (by === player) { crime('assault'); }
 }
 function killPed(p, by, dx, dy, force, downed) {
-  if (p.killed) return; p.killed = true; p.hp = 0; if (by === player) profHit(p, 'out', downed);
+  if (p.killed) return; p.killed = true; p.hp = 0; if (by === player) { profHit(p, 'out', downed); distAdd(p.x, p.y, p.gang ? 'gang' : p.isCop ? 'cop' : 'civ'); }
   if (p.state !== 'ragdoll') { p.dead = true; p.vx = dx * force; p.vy = dy * force; p.a = Math.atan2(dy, dx) + rand(-0.4, 0.4); p.state = 'dead'; }
   const amt = p.isCop ? ri(30, 120) : ri(5, p.look.top === 'suit' ? 350 : 90);
   pickups.push({ x: p.x + rand(-6, 6), y: p.y + rand(-6, 6), type: 'cash', amt, t: rand(0, 6) });

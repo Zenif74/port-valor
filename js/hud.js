@@ -126,7 +126,7 @@ function drawMapEdge() { // the ring only: the street shows through, and marks o
 }
 function drawFullInfo() { // full: the numbers behind the bars, under the unlock line
   const f = player.inCar || player, own = SEC.names.filter((n, i) => player.tools[i]);
-  const L = [`Health ${Math.ceil(player.hp)} \u00b7 armour ${Math.round(player.armor)}`, `Profile: ${PROF.tiers[profTier()]}`, `Tools: ${own.length ? own.join(', ') : 'none'}`];
+  const L = [`Health ${Math.ceil(player.hp)} \u00b7 armour ${Math.round(player.armor)}`, `Profile: ${PROF.tiers[profTier()]}`, `Tools: ${own.length ? own.join(', ') : 'none'}`, `District: ${distWord(DIST[areaIdx(f.x, f.y)])}`];
   ctx.font = 'bold 12px system-ui, Arial, sans-serif'; ctx.textAlign = 'right'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.fillStyle = '#fff';
   L.forEach((t, i) => { ctx.strokeText(t, VW - 24, 240 + i * 18); ctx.fillText(t, VW - 24, 240 + i * 18); });
 }
@@ -529,7 +529,7 @@ function drawHUD() {
   }
   // notices
   if (notices.length) drew('notices');
-  let ny = VW < 560 ? 22 + mR * 2 + (player.inCar ? 186 : 116) + (dens === 'full' && !player.inCar ? 64 : 0) : 44; // on narrow phones under the numbers of the full HUD
+  let ny = VW < 560 ? 22 + mR * 2 + (player.inCar ? 186 : 116) + (dens === 'full' && !player.inCar ? 82 : 0) : 44; // on narrow phones under the numbers of the full HUD
   for (let i = notices.length - 1; i >= 0; i--) {
     const n = notices[i]; n.life -= hudDt; if (n.life <= 0) { notices.splice(i, 1); continue; }
     ctx.globalAlpha = clamp(n.life * 2, 0, 1); ctx.font = 'bold 15px system-ui, -apple-system, Arial, sans-serif'; const w = ctx.measureText(n.t).width + 28;

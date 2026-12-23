@@ -405,7 +405,7 @@ function updatePed(p, dt) {
   civAI(p, dt);
 }
 
-function spawnPed(fx, fy, init) {
+function spawnPed(fx, fy, init, patrol) { // patrol: a foot patrol, wherever it is (district memory)
   const a = rand(0, TAU), d = init ? rand(60, 1300) : rand(650, 1500), x = fx + Math.cos(a) * d, y = fy + Math.sin(a) * d;
   if (x < XS[0] || x > XS[NX - 1] || y < YS[0] || y > YS[NY - 1]) return false;
   const bi = bIdx(XS, x), bj = bIdx(YS, y), c = ri(0, 3), c2 = (c + 1) % 4;
@@ -414,7 +414,7 @@ function spawnPed(fx, fy, init) {
   if (!init && onScreen(px, py, 60)) return false;
   if (isWater(px, py) || inBuilding(px, py, 4)) return false; // D9
   const dist = rowDist(bj);
-  const cop = dist !== 2 && Math.random() < 0.05;
+  const cop = patrol || dist !== 2 && Math.random() < 0.05;
   const p = makePed(cop ? copLook(false) : randomLook(dist), 0, 0, cop);
   p.x = px + p.ox; p.y = py + p.oy; p.bi = bi; p.bj = bj; p.tc = c2; p.rot = 1; p.state = 'walk';
   if (cop) p.patrol = true;

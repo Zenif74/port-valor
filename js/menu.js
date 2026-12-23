@@ -35,7 +35,7 @@ function progressPanel() {
   const cars = UNLOCKS.map(([n, t]) => { const on = PROG.jobs >= n, left = n - PROG.jobs; return `<button data-k="car" data-car="${t}" class="${on ? 'open' : 'lock'}" ${on ? '' : 'disabled'}>${carIcon(t, on || PROG.cars[t])}<b>${CT[t].name}</b><small>${on ? 'Call it in' : `${left} more job${left > 1 ? 's' : ''}`}${PROG.cars[t] ? ' · driven' : ''}</small></button>`; }).join('');
   const t = profTier(), prof = started ? `<p class="note" id="prof"><b>Criminal profile: ${PROF.tiers[t]}.</b> ${['Clean work. Nobody gets hurt.', 'A few people got in the way.', 'People have started to recognise you, and the police push harder.', 'Most people run when they see you. The police send extra cars.', 'Everyone knows your face. This one stays with you.'][t]}</p>` : '';
   return `<h2>Progress</h2>${prof}${meter('rank', 'Rank ' + r.r, `${r.left} XP to rank ${r.r + 1}`, r.k)}
-  <h3>District control</h3><div class="ctl">${AREAS.map((a, i) => meter('ctl-' + i, a, PROG.control[i] >= 100 ? 'Yours' : `${100 - PROG.control[i]}% to go`, PROG.control[i] / 100)).join('')}</div>
+  <h3>District control</h3><div class="ctl">${AREAS.map((a, i) => meter('ctl-' + i, a, (PROG.control[i] >= 100 ? 'Yours' : `${100 - PROG.control[i]}% to go`) + (started && DIST[i] >= DISTM.tense ? ' \u00b7 ' + distWord(DIST[i]) : ''), PROG.control[i] / 100)).join('')}</div>
   <h3>Cars · ${got} of ${all} driven</h3><div class="cars">${cars}</div><p class="note">Jobs: pass a chapter, clear a gang corner, lose a chase of two stars or more, or finish a mystery call.</p>`;
 }
 function renderNext() { // "Next: ..." on the pause menu and on the first screen
@@ -138,6 +138,7 @@ function helpPanel() {
   <dt>R after a loss</dt><dd>Retry at once.</dd></dl></div></div>
   <p class="note">You start with your fists; buy guns at the red GUNS stores, or earn them in the story. Free roam keeps its own cash and the guns you buy; story progress and money are saved separately. Fighting or shooting people and police earns wanted stars, up to five. Stay out of sight until the stars stop flashing to lose them. Lose the cops before starting a story chapter.</p>
   <p class="note"><b>Car locks.</b> Older cars open by hand, and faster with a Slim Jim. Parked SUVs and sports cars are keyless: they stay shut until you have a Key Cloner. Taxis and police cars are tracked: they report in 25 seconds after you take them, unless a Scanner finds the tracker first. A car with its driver inside is never locked. Free roam sells the tools at the gun stores; the story hands them over after chapters 1, 3 and 5.</p>
+  <p class="note"><b>The city remembers.</b> Your criminal profile follows how you treat people: Professional, Hardened, Violent, Psycho, Irredeemable. Finished jobs and quiet time bring it down, but the last one stays. Each district also remembers trouble for a while: more police on foot, and people who know your face.</p>
   <p class="note">Music generated with Stable Audio 3. Powered by Stability AI (Stability AI Community License).</p>`;
 }
 function showUI(ctxName, panel) { UI.ctx = ctxName; $('ui').classList.add('on'); setPanel(panel || null); soundOffer(); renderNext(); }
