@@ -1,0 +1,262 @@
+{
+ "id": "S3",
+ "name": "Driving",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "F gets the player into the car",
+   "pass": true,
+   "info": {
+    "action": null
+   }
+  },
+  {
+   "claim": "three seconds of throttle moves the car",
+   "pass": true,
+   "info": {
+    "distance": 743,
+    "top": 380
+   }
+  },
+  {
+   "claim": "it never sticks to anything",
+   "pass": true,
+   "info": {
+    "stuckSamples": 0
+   }
+  },
+  {
+   "claim": "after driving into a wall the car can back out",
+   "pass": true,
+   "info": {
+    "wall": {
+     "x": 390.1300515859763,
+     "y": 2167.6043672175147
+    },
+    "moved": 128
+   }
+  },
+  {
+   "claim": "the minimap, health arc, money and weapon box are in the picture",
+   "pass": true,
+   "info": {
+    "minimap": true,
+    "health": true,
+    "money": true,
+    "weapon": true,
+    "stars": 0,
+    "notices": null
+   }
+  },
+  {
+   "claim": "the picture shows as many stars as the probe says",
+   "pass": true,
+   "info": {
+    "drawn": 0,
+    "probe": 0
+   }
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {},
+ "before": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 0.79,
+  "frame": 42,
+  "x": 3259,
+  "y": 3209,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 8.21,
+  "frame": 487,
+  "x": 396.16,
+  "y": 2042.96,
+  "angle": 0,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": true,
+  "car": {
+   "type": "hatch",
+   "x": 396.29,
+   "y": 2041.23,
+   "angle": 1.66,
+   "speed": -104.12,
+   "hp": 79.54,
+   "security": "old",
+   "tracker": null
+  },
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 5,
+  "down": 0,
+  "cars": 269,
+  "particles": 0,
+  "district": "Uptown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "vehicle"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 7195
+}

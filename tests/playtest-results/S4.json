@@ -1,0 +1,306 @@
+{
+ "id": "S4",
+ "name": "Combat",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "gun 1: a shot uses ammo and hurts the target",
+   "pass": true,
+   "info": {
+    "used": 1,
+    "hp": 66
+   }
+  },
+  {
+   "claim": "gun 1: an empty magazine reloads by itself",
+   "pass": true,
+   "info": [
+    17,
+    0
+   ]
+  },
+  {
+   "claim": "gun 2: a shot uses ammo and hurts the target",
+   "pass": true,
+   "info": {
+    "used": 1,
+    "hp": 79
+   }
+  },
+  {
+   "claim": "gun 2: an empty magazine reloads by itself",
+   "pass": true,
+   "info": [
+    30,
+    0
+   ]
+  },
+  {
+   "claim": "gun 3: a shot uses ammo and hurts the target",
+   "pass": true,
+   "info": {
+    "used": 1,
+    "hp": 60
+   }
+  },
+  {
+   "claim": "gun 3: an empty magazine reloads by itself",
+   "pass": true,
+   "info": [
+    30,
+    0
+   ]
+  },
+  {
+   "claim": "gun 4: a shot uses ammo and hurts the target",
+   "pass": true,
+   "info": {
+    "used": 1,
+    "hp": 0
+   }
+  },
+  {
+   "claim": "gun 4: an empty magazine reloads by itself",
+   "pass": true,
+   "info": [
+    8,
+    0
+   ]
+  },
+  {
+   "claim": "fists hurt the target too",
+   "pass": true
+  },
+  {
+   "claim": "the minimap, health arc, money and weapon box are in the picture",
+   "pass": true,
+   "info": {
+    "minimap": true,
+    "health": true,
+    "money": true,
+    "weapon": true,
+    "stars": 0,
+    "notices": null
+   }
+  },
+  {
+   "claim": "the picture shows as many stars as the probe says",
+   "pass": true,
+   "info": {
+    "drawn": 0,
+    "probe": 0
+   }
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {
+  "weapons": {
+   "0": {
+    "used": 1,
+    "hp": 66
+   },
+   "1": {
+    "used": 1,
+    "hp": 79
+   },
+   "2": {
+    "used": 1,
+    "hp": 60
+   },
+   "3": {
+    "used": 1,
+    "hp": 0
+   }
+  }
+ },
+ "before": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 0.82,
+  "frame": 43,
+  "x": 3259,
+  "y": 3209,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 11.2,
+  "frame": 666,
+  "x": 3259,
+  "y": 3750,
+  "angle": 1.57,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    17,
+    17
+   ],
+   [
+    30,
+    30
+   ],
+   [
+    30,
+    30
+   ],
+   [
+    8,
+    0
+   ]
+  ],
+  "owned": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 6,
+   "civilians": 1,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 1,
+  "cops": 0,
+  "down": 0,
+  "cars": 269,
+  "particles": 8,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location"
+   ]
+  },
+  "districts": {
+   "Downtown": 13.27,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 9771
+}

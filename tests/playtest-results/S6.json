@@ -1,0 +1,289 @@
+{
+ "id": "S6",
+ "name": "Story mission",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "Begin enters the story city with chapter 1 on offer",
+   "pass": true,
+   "info": {
+    "offer": 0
+   }
+  },
+  {
+   "claim": "walking into the marker starts the intro",
+   "pass": true
+  },
+  {
+   "claim": "the mission starts at its first playable step",
+   "pass": true,
+   "info": {
+    "id": "welcome",
+    "index": 0,
+    "step": 2,
+    "steps": 4,
+    "type": "enterCar",
+    "objective": "Get a car. Any car."
+   }
+  },
+  {
+   "claim": "the minimap, health arc, money and weapon box are in the picture",
+   "pass": true,
+   "info": {
+    "minimap": true,
+    "health": true,
+    "money": true,
+    "weapon": true,
+    "stars": 0,
+    "notices": null
+   }
+  },
+  {
+   "claim": "the picture shows as many stars as the probe says",
+   "pass": true,
+   "info": {
+    "drawn": 0,
+    "probe": 0
+   }
+  },
+  {
+   "claim": "getting a car advances the step",
+   "pass": true,
+   "info": {
+    "id": "welcome",
+    "index": 0,
+    "step": 3,
+    "steps": 4,
+    "type": "goto",
+    "objective": "Drive it to Dez's garage."
+   }
+  },
+  {
+   "claim": "being knocked out fails the mission",
+   "pass": true,
+   "info": {
+    "failed": "You were knocked out."
+   }
+  },
+  {
+   "claim": "R retries at the step that was lost",
+   "pass": true,
+   "info": {
+    "id": "welcome",
+    "index": 0,
+    "step": 3,
+    "steps": 4,
+    "type": "goto",
+    "objective": "Drive it to Dez's garage."
+   }
+  },
+  {
+   "claim": "delivering the car passes the chapter",
+   "pass": true,
+   "info": {
+    "money": 650
+   }
+  },
+  {
+   "claim": "the next chapter is offered",
+   "pass": true,
+   "info": {
+    "offer": 1
+   }
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {},
+ "before": {
+  "v": 1,
+  "state": "menu",
+  "mode": null,
+  "overlay": null,
+  "time": 0.38,
+  "frame": 20,
+  "x": 2972.68,
+  "y": 2950,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 66,
+  "cops": 2,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": []
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "story",
+  "mode": "story",
+  "overlay": null,
+  "time": 14.38,
+  "frame": 872,
+  "x": 1700,
+  "y": 5980,
+  "angle": 0,
+  "health": 100,
+  "armour": 25,
+  "dead": false,
+  "action": null,
+  "weapon": 0,
+  "ammo": [
+   [
+    17,
+    34
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   true,
+   false,
+   false,
+   false
+  ],
+  "money": 650,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": true,
+  "car": {
+   "type": "hatch",
+   "x": 1700,
+   "y": 5980,
+   "angle": 0,
+   "speed": 0,
+   "hp": 85,
+   "security": "old",
+   "tracker": null
+  },
+  "tools": [
+   true,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": 1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 23,
+  "cops": 0,
+  "down": 0,
+  "cars": 264,
+  "particles": 0,
+  "district": "Suburbs",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "vehicle",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 7197
+}

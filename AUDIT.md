@@ -4,6 +4,33 @@ Read-only audit of the code as it stands (11 JS files, 3,734 lines, plus `index.
 
 > **This audit describes the baseline commit `c1c41fc`.** Sections 1–7 below are left as written, as the record of what the implementation started from. The game has since gone through phases 0–7 of the master implementation prompt (commits `ea12b3b` … `e73cdab` and a follow-up). The section right below summarises what changed; `DECISIONS.md` has every decision, measurement and deviation.
 
+## Playtest + GTA 6 alignment (2026-12-22)
+
+Automated playtesting, then five systems added on top. Still 11 JS files, no build step, no new dependencies, and world
+generation is unchanged. Probe shape, commands, findings, thresholds and measurements are in `DECISIONS.md` under
+"Playtest + GTA 6 alignment". On the branch `claude/project-thread-xjff9f`; **not live until it is merged to `master`**.
+
+**Tested.** `tests/playtest.js` steps the game through eight scenarios (boot, movement, driving, combat, wanted level, mission,
+pause and notes, save) and records probe state, a screenshot and console errors for each in `tests/playtest-results/`.
+All other scripts in `tests/` were run on the finished game too. OpenPlaytest ran a scripted patrol through `tests/openplaytest-bridge.js`.
+
+**Found.** No hard bug in the classroom build. Four soft bugs, all in the new systems, and one chapter 1 shortcut left as it is.
+
+**Fixed.** The four soft bugs: notice over text in the full HUD on phones, crowded gun store rows on low screens, an outfit
+change that shifted seeded runs, and the safehouse door taking the key press for a car during a chase.
+
+| Added | Where | Tests |
+|---|---|---|
+| State probe, frame stepper | `js/main.js` | `playtest.js` |
+| Criminal Profile: five tiers that change police, passers-by, greetings and the ending | `js/combat.js`, `js/peds.js`, `js/story.js` | `profile.js` |
+| Vehicle security: old, keyless, tracked; Slim Jim, Key Cloner, Scanner | `js/cars.js`, `js/main.js`, `js/hud.js` | `security.js` |
+| HUD density: minimal, standard, full | `js/hud.js`, `js/touch.js`, `js/menu.js` | `huddensity.js` |
+| Safehouse: heal, outfit, stash, profile and next unlock | `js/main.js`, `js/hud.js` | `safehouse.js` |
+| District memory: police on foot, recognition, traffic | `js/combat.js`, `js/main.js`, `js/peds.js` | `districts.js` |
+
+**Remains for the owner.** Anything on a real iPad, phone or Chromebook, and every question of feel and balance. The list is in
+`DECISIONS.md` under "Owner must verify on device".
+
 ## GitHub Pages subpath (2026-12-22)
 
 The game is served from https://zenif74.github.io/port-valor/, below the domain root, with a game hub above it. How the

@@ -1,0 +1,221 @@
+{
+ "id": "S1",
+ "name": "Boot to free roam",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "the game reaches free roam",
+   "pass": true,
+   "info": {
+    "state": "free"
+   }
+  },
+  {
+   "claim": "playable within 3 s of machine time",
+   "pass": true,
+   "info": {
+    "menuReadyMs": 136,
+    "tapToPlayableMs": 53,
+    "toPlayableMs": 189
+   }
+  },
+  {
+   "claim": "the city is populated",
+   "pass": true,
+   "info": {
+    "peds": 66,
+    "cars": 268
+   }
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {
+  "timing": {
+   "menuReadyMs": 136,
+   "tapToPlayableMs": 53,
+   "toPlayableMs": 189
+  }
+ },
+ "before": {
+  "v": 1,
+  "state": "menu",
+  "mode": null,
+  "overlay": null,
+  "time": 0.36,
+  "frame": 19,
+  "x": 2972.07,
+  "y": 2950,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 66,
+  "cops": 2,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": []
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 0.91,
+  "frame": 51,
+  "x": 3259,
+  "y": 3209,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 66,
+  "cops": 2,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 1051
+}

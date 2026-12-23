@@ -945,3 +945,165 @@ The 95% uptown figure moves with a few slow map-drawing frames; the 90% figures 
 - **Cloudflare** (port-valor.pages.dev) was left as it is, on the version before the classroom pass.
 - **One-hand fix found on the way.** A swipe up walks the player a few steps before it registers, which could carry them out of reach of the car. It now uses the car or shop in reach where the thumb went down.
 - **Open:** story text still contains "kill" language after the no-gore pass, which covered visuals only.
+
+# Playtest + GTA 6 alignment (2026-12-22)
+
+Scripted playtesting of the finished classroom build, then five systems on top of it. Everything below was checked in
+desktop Chromium, partly with touch and device emulation. Nothing was tried on a real iPad, phone or Chromebook, and
+nothing here says how the game feels: scripts measure positions, money, stars, time, cost and what is on the screen.
+
+## State probe and frame stepper
+
+`window.__pvProbe()` returns a new plain object and changes nothing (`js/main.js`):
+
+```
+v, state (menu | free | story | daily | paused), mode, overlay (notes | shop | safehouse | map | pause | cutscene | wheel | null),
+time, frame, x, y, angle, health, armour, dead, action, weapon (-1 fists, 0-3 guns), ammo [[magazine, reserve] x4], owned [x4],
+money, wanted, heat, inCar, car { type, x, y, angle, speed, hp, security, tracker } | null,
+tools [slim jim, key cloner, scanner], stash, outfit,
+mission { id, index, step, steps, type, objective } | null, offer, failed,
+profile { tier 0-4, name, score, civilians, police, alreadyDown, reckless, locked },
+peds, cops, down, cars, particles, district, hud { density, drawn [...] },
+districts { Downtown, Uptown, Suburbs, Coast }, renderScale, dpr, quality
+```
+
+`window.__pvAdvance(ms, stepMs)` runs the game's own update and render for that much simulated time, at once. The first call
+stops the live loop; `__pvAdvance(false)` starts it again. The game never calls either function.
+
+## Harness commands
+
+| What | Command |
+|---|---|
+| Server | `python3 -m http.server 8765` in the repository root |
+| Playtest, all scenarios | `node tests/playtest.js` (results in `tests/playtest-results/`) |
+| One scenario, other folder | `node tests/playtest.js S5 --out try` |
+| New system tests | `node tests/profile.js`, `security.js`, `huddensity.js`, `safehouse.js`, `districts.js` |
+| Playwright MCP | `claude mcp add playwright -- npx @playwright/mcp@latest --caps=vision` |
+| OpenPlaytest, the game side | `OPENPLAYTEST_ADAPTER_TOKEN=<16+ random characters> node tests/openplaytest-bridge.js` |
+| OpenPlaytest, a patrol batch | `OPENPLAYTEST_ADAPTER_TOKEN=<same> uvx openplaytest@0.6.0 run tests/openplaytest.toml --loop 2 --skip-relogin` |
+| OpenPlaytest, the brief | `uvx openplaytest@0.6.0 export <run folder> --format agent-brief --out brief.md` |
+
+- **Playwright MCP** is registered for this project on Dominic's computer and connects (`claude mcp get playwright`). Asked
+  directly, the server lists 31 `browser_*` tools. The `/mcp` screen itself could not be opened from the session that did this,
+  and a new server's tools load only in the next session, so the screenshots in this campaign were taken with the Playwright
+  library and read as pictures. Undo with `claude mcp remove playwright -s local`.
+- **OpenPlaytest** (Python, Apache-2.0) is available. Version 0.6.0 is an alpha, a few weeks old, from one author, so its source was
+  read first and it ran in a sandbox with no access to the home folder. It has no web adapter, so `tests/openplaytest-bridge.js` speaks its
+  protocol on 127.0.0.1. No language model is configured: the patrol is a fixed script. Nothing was added to the game.
+- **Patrol result** on the finished game: 2 runs, 25 of 25 steps passed in each, no findings. The exported agent brief is `tests/playtest-results/openplaytest-brief.md`. An earlier batch on the probe alone passed 24 of 24 and 22 of 24; the two misses were the patrol script starting its second run away from the title screen.
+- `SEEDED` in `tests/lib.js` makes Math.random repeatable in a test page. The game itself is unchanged by it.
+
+## Findings
+
+(a) hard bug, (b) soft bug, (c) feel, for the owner. Evidence is in `tests/playtest-results/` unless a test is named.
+
+| Scenario | Expected | Observed | Class | Evidence |
+|---|---|---|---|---|
+| S1 Boot | Free roam is reached, with no error | Reached; menu ready in 136 ms, Continue to first playable frame 53 ms, 189 ms together | none | `S1.json`, `S1.jpg` |
+| S2 Movement | About 192 units in 2 s, never inside a building | 184 in three directions; south stops after 14 at the building beside the spawn; 0 of 80 samples inside | none | `S2.json` |
+| S3 Driving | The car moves and never stays stuck | 743 units in 3 s, 0 stuck samples, backs out after hitting a wall | none | `S3.json` |
+| S4 Combat | Each gun uses ammo and hurts | All four guns and fists do; an empty magazine reloads | none | `S4.json` |
+| S5 Wanted | Rises, does not reset at once, does not rise forever | 1 star after a shot near police, gone after 11 s out of sight; stops at 5 | none | `S5.json`, `S5-stars.jpg` |
+| S6 Mission | Marker starts it, steps advance, it can fail and be retried | All of it, and the next chapter is offered | none | `S6.json`, `S6-objective.jpg` |
+| S6 Mission | Chapter 1 has a drive in it | A car taken right beside the garage finishes the delivery at once, because the goal has a radius of 70 | (c), left as it is | S6 setup |
+| S7 Pause, notes | Time stops; the state comes back exactly | Yes for both | none | `S7.json`, `S7-notes.jpg` |
+| S8 Save | Money survives a reload | Yes, with guns, ammo and place; a broken save starts fresh | none | `S8.json` |
+| All | The picture matches the probe | Minimap, health, weapon, money, stars and notices drawn in every scenario; star count equal to the probe | none | `S*.jpg` |
+| Full HUD on a 375 px phone | No text on text | The notice covered the new number lines | (b), fixed | `huddensity.js`, by eye |
+| Gun store on a low screen | Rows stay apart | With the new tools row, names and prices touched the next row at 375 px height | (b), fixed | by eye |
+| Safehouse | Seeded runs stay the same | Changing clothes drew random numbers, which would have shifted the daily run | (b), fixed | `determinism.js` |
+| Safehouse in a chase | F gets the player into a car at the door | The shut door took the key press | (b), fixed | `safehouse.js` |
+| `districts.js` | The same result each run | One check failed once in several runs, because the menu had drawn a varying count of random numbers | test error, fixed: tests restart the numbers | `lib.js` |
+| S2 check | The claim matches what is checked | It said "every direction" and accepted three | test error, fixed | `playtest.js` |
+| One scenario by name | `playtest.js S1` runs S1 only | It ran all eight | test error, fixed | `playtest.js` |
+
+The first campaign, on the classroom build, found no hard bug. The four soft bugs came from the new systems and were fixed
+before they were finished.
+
+## Criminal Profile
+
+`PROF` and `PRO` in `js/combat.js`. One score from 0 to 100, saved with free roam and with the story, separately. The daily run always starts at 0.
+
+| Tier | From | Police send cars and aim | Extra cars | Extra seconds to lose them | Passers-by who recognise the player |
+|---|---|---|---|---|---|
+| Professional | 0 | x1 | 0 | 0 | 0% |
+| Hardened | 10 | x1.05 | 0 | 0 | 0% |
+| Violent | 28 | x1.15 | 0 | 1 | 25% |
+| Psycho | 55 | x1.3 | 1 | 3 | 55% |
+| Irredeemable | 85 | x1.5 | 2 | 5 | 90% |
+
+- **Up:** bystander knocked out 6, officer 3, either of them already down or surrendering 4 more, bystander clipped by the player's car 1.5. Gangs and mission targets count nothing, so the story can be finished as a Professional.
+- **Down:** 3 for each finished job, 1 for each minute without hurting anyone. **Irredeemable never goes back below 85.** Only starting free roam or the story over clears it.
+- Recognising works on foot, within 170 units and in sight; each passer-by decides once, and runs instead of standing their ground.
+- The story's contacts greet the player by tier, and the ending has a text for each. No blood and no new "kill" wording: people are "knocked out" and "hurt".
+
+## Vehicle security
+
+`sec` on each car type and `SEC` in `js/cars.js`. The existing hijack animation stays; only the time at the door and the phase before it change.
+
+| Level | Cars | What happens |
+|---|---|---|
+| old | Sedan, hatchback, muscle, pickup, van | 0.42 s at the door, as before; 0.21 s with the Slim Jim |
+| keyless | SUV, sports car | Parked: locked without the Key Cloner, 0.9 s with it |
+| tracked | Taxi, police cruiser, SWAT truck | 25 s after it is taken the tracker brings at least 2 stars; with the Scanner, 1.2 s at the door and no tracker |
+
+- **Tools:** Slim Jim $150, Key Cloner $600, Scanner $800 in the gun stores, or from the story after chapters 1, 3 and 5. They are kept, never used up. There is no trunk or bag.
+- A car with a driver opens as it always did: the driver has the key. Cars the player has had, unlocked cars parked for them and mission cars are never locked or tracked.
+- F takes the nearest car that opens; a locked one is only named when nothing else is in reach.
+
+## HUD density
+
+Minimal, Standard, Full: V, the three-line button under the notes page button, or Settings. Kept on the device.
+
+- **Standard is the HUD as it was**, and the default.
+- **Minimal** is read strictly: the edge of the minimap with health on it, and the stars. Goals show as dots on that edge, because without them a mission cannot be followed. No money, weapon, prompts, notices or objective text. Pause, notes and HUD buttons, touch controls and the crosshair are controls and stay.
+- **Full** adds health and armour as numbers, the criminal profile, tools and the district's mood.
+- Discreet wins over all three.
+
+## Safehouse
+
+A house sign 120 units from the free-roam spawn, and Cal's home in the story. It opens in the gun store's window, so the world stops and it closes the same way.
+
+- Heal (free), six outfits (colours only), stash or take all cash, the criminal profile and the next unlock.
+- **The stash is safe from the hospital bill** (10% of the cash in hand, at most $500). Free roam and the story each have their own.
+- Shut while wanted. The daily run has none, so its score stays comparable.
+
+## District memory
+
+`DISTM` in `js/combat.js`. Downtown, Uptown, Suburbs and Coast each keep a score from 0 to 100.
+
+- **Up:** officer 12, bystander 10, explosion 8, gang member 4, clipped 3, car taken from a driver 2, punch 1, shot 0.3.
+- **Decay: it halves every 240 s of play**, counted once a second. It does not fade while the game is closed or paused.
+- **At 100:** 8 police on foot are kept around the player, 60% of passers-by recognise them, 35% of the traffic stays away. In proportion below that. **At 0 nothing differs from before**, which `determinism.js` confirms.
+- It is part of the reputation in the save and starts at 0 in the daily run.
+
+## Measurements
+
+This computer, Chromium, no other test running. Frame cost is `tests/bench.js low`: 240 frames at each spot, slowest 5% left out, median of 3 runs each, old and new in turn.
+
+| | Classroom build | Now |
+|---|---|---|
+| Startup to playable (`tests/startup.js`, 7 runs) | 181 ms | 180 ms |
+| Low, Downtown | 0.915 ms | 0.917 ms |
+| Low, Uptown | 0.639 ms | 0.660 ms |
+| Low, Suburbs | 0.678 ms | 0.688 ms |
+| Low, Coast | 0.482 ms | 0.483 ms |
+
+Single runs of the same build differ by up to 6%, so none of these differences can be told from noise. Downtown with its
+score held at 100 cost 0.77 to 0.82 ms a frame, against 0.79 to 0.82 ms at 0: more police, fewer cars.
+
+Cost of the new parts, called alone: `__pvProbe()` 0.36 µs, district memory each frame 0.008 µs and 0.02 µs for its update once a second, one violent act 0.02 µs, profile each frame 0.01 µs and 0.4 µs for the look at the passers-by every 0.4 s, car tracker 0.005 µs. A frame at 60 per second has 16,667 µs.
+
+## Deferred on purpose
+
+Weather, fuel, trunk inventory, podcasts, phone apps, two protagonists and 3D geometry are out of scope for a 2D canvas game and were not started.
+
+## Owner must verify on device
+
+- iPad, phone and Chromebook: that it starts, holds its frame rate in a hot district (more people on screen), and that sound stays off until asked.
+- Whether the three-line HUD button is easy to hit under the notes button, and whether Minimal is playable in the story with only dots on the ring.
+- Whether 25 s on the tracker, locked SUVs and sports cars, and the tool prices feel fair.
+- Whether the profile climbs too fast or too slowly for how your players really play, and whether Irredeemable staying for good is right for a class.
+- Whether 8 police on foot in a hot district is tense or tiresome.
+- Whether chapter 1 ending at once with a car taken beside the garage bothers anyone.
+- That the outfit colours can be told apart from above on a small screen.

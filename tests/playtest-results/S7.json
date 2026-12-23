@@ -1,0 +1,271 @@
+{
+ "id": "S7",
+ "name": "Pause and notes page",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "notes: the simulation stops and nothing changes",
+   "pass": true,
+   "info": {
+    "state": "paused",
+    "overlay": "notes"
+   }
+  },
+  {
+   "claim": "the notes page covers the game",
+   "pass": true
+  },
+  {
+   "claim": "notes: closing it gives back exactly the same state",
+   "pass": true
+  },
+  {
+   "claim": "notes: the game runs again",
+   "pass": true
+  },
+  {
+   "claim": "pause: the simulation stops and nothing changes",
+   "pass": true,
+   "info": {
+    "state": "paused",
+    "overlay": "pause"
+   }
+  },
+  {
+   "claim": "pause: closing it gives back exactly the same state",
+   "pass": true
+  },
+  {
+   "claim": "pause: the game runs again",
+   "pass": true
+  },
+  {
+   "claim": "the minimap, health arc, money and weapon box are in the picture",
+   "pass": true,
+   "info": {
+    "minimap": true,
+    "health": true,
+    "money": true,
+    "weapon": true,
+    "stars": 2,
+    "notices": true
+   }
+  },
+  {
+   "claim": "the picture shows as many stars as the probe says",
+   "pass": true,
+   "info": {
+    "drawn": 2,
+    "probe": 2
+   }
+  },
+  {
+   "claim": "the notice on screen is drawn",
+   "pass": true
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {},
+ "before": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 0.78,
+  "frame": 43,
+  "x": 3259,
+  "y": 3209,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 2.48,
+  "frame": 505,
+  "x": 3036.69,
+  "y": 3174,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 432,
+  "wanted": 2,
+  "heat": 4,
+  "inCar": true,
+  "car": {
+   "type": "sedan",
+   "x": 3038.2,
+   "y": 3174,
+   "angle": 0,
+   "speed": 90.59,
+   "hp": 100,
+   "security": "old",
+   "tracker": null
+  },
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 271,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "stars",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "vehicle",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 2855
+}

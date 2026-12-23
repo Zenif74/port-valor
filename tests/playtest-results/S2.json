@@ -1,0 +1,262 @@
+{
+ "id": "S2",
+ "name": "Movement",
+ "pass": true,
+ "checks": [
+  {
+   "claim": "two seconds of walking covers a plausible distance (96 units/s), or ends at the wall of a building",
+   "pass": true,
+   "info": {
+    "dirs": {
+     "KeyD": 184,
+     "KeyS": 14,
+     "KeyA": 184,
+     "KeyW": 184
+    },
+    "wall": {
+     "KeyD": false,
+     "KeyS": true,
+     "KeyA": false,
+     "KeyW": false
+    }
+   }
+  },
+  {
+   "claim": "the player is never inside a building or in water",
+   "pass": true,
+   "info": {
+    "samples": 80,
+    "inside": 0
+   }
+  },
+  {
+   "claim": "letting go stops the player",
+   "pass": true
+  },
+  {
+   "claim": "the minimap, health arc, money and weapon box are in the picture",
+   "pass": true,
+   "info": {
+    "minimap": true,
+    "health": true,
+    "money": true,
+    "weapon": true,
+    "stars": 0,
+    "notices": null
+   }
+  },
+  {
+   "claim": "the picture shows as many stars as the probe says",
+   "pass": true,
+   "info": {
+    "drawn": 0,
+    "probe": 0
+   }
+  },
+  {
+   "claim": "no console error, page error or unhandled rejection",
+   "pass": true
+  }
+ ],
+ "data": {
+  "dirs": {
+   "KeyD": 184,
+   "KeyS": 14,
+   "KeyA": 184,
+   "KeyW": 184
+  },
+  "wall": {
+   "KeyD": false,
+   "KeyS": true,
+   "KeyA": false,
+   "KeyW": false
+  }
+ },
+ "before": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 0.8,
+  "frame": 43,
+  "x": 3259,
+  "y": 3209,
+  "angle": -1.67,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location",
+    "notices"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "after": {
+  "v": 1,
+  "state": "free",
+  "mode": "free",
+  "overlay": null,
+  "time": 9.7,
+  "frame": 577,
+  "x": 3259,
+  "y": 3033.27,
+  "angle": 4.71,
+  "health": 100,
+  "armour": 50,
+  "dead": false,
+  "action": null,
+  "weapon": -1,
+  "ammo": [
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    0
+   ]
+  ],
+  "owned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "money": 250,
+  "wanted": 0,
+  "heat": 0,
+  "inCar": false,
+  "car": null,
+  "tools": [
+   false,
+   false,
+   false
+  ],
+  "stash": 0,
+  "outfit": 0,
+  "mission": null,
+  "offer": -1,
+  "failed": null,
+  "profile": {
+   "tier": 0,
+   "name": "Professional",
+   "score": 0,
+   "civilians": 0,
+   "police": 0,
+   "alreadyDown": 0,
+   "reckless": 0,
+   "locked": false
+  },
+  "peds": 67,
+  "cops": 3,
+  "down": 0,
+  "cars": 268,
+  "particles": 0,
+  "district": "Downtown",
+  "hud": {
+   "density": "standard",
+   "drawn": [
+    "buttons",
+    "minimap",
+    "health",
+    "weapon",
+    "money",
+    "next",
+    "location"
+   ]
+  },
+  "districts": {
+   "Downtown": 0,
+   "Uptown": 0,
+   "Suburbs": 0,
+   "Coast": 0
+  },
+  "renderScale": 1,
+  "dpr": 1,
+  "quality": "High"
+ },
+ "errors": [],
+ "wallMs": 8621
+}
