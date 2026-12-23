@@ -775,7 +775,7 @@ function initCashiers() {
 function nearStore() {
   const P = player; if (P.inCar || P.seq || P.dead || !started) return null;
   for (const s of GUNSTORES) if (hyp(P.x - s.x, P.y - s.y) < 35) return s;
-  const h = homeSpot(); return h && hyp(P.x - h.x, P.y - h.y) < 35 ? h : null;
+  const h = homeSpot(); return h && hyp(P.x - h.x, P.y - h.y) < 35 && !(wanted > 0 && nearestEnterable()) ? h : null; // it is shut in a chase, so it must not stand between the player and a car
 }
 function faceCashiers() { // cashiers face the street, and turn to the player when they come close
   for (const s of GUNSTORES) {

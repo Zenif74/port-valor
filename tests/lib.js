@@ -65,8 +65,8 @@ const median = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.f
 // a failed claim or a page error makes the script exit with code 1
 const CLEAN = "if (!sessionStorage.__clean) { localStorage.clear(); sessionStorage.__clean = 1; }";
 // SEEDED makes Math.random repeat from run to run; MANUAL(p) hands the game loop to the test: from then on only __pvAdvance moves it
-const SEEDED = `{ let s = 20261222; Math.random = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }`;
-const MANUAL = p => p.evaluate(() => { __pvAdvance(0); });
+const SEEDED = `{ let s = 20261222; window.__reseed = () => { s = 20261222; }; Math.random = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }`;
+const MANUAL = p => p.evaluate(() => { __pvAdvance(0); if (window.__reseed) __reseed(); }); // the menu ran for a varying number of frames: start the numbers over
 function suite(name) {
   let fails = 0, n = 0;
   const T = {

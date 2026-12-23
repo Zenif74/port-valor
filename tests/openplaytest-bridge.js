@@ -7,6 +7,7 @@ const PORT = +process.argv[2] || 19731, TOKEN = process.env.OPENPLAYTEST_ADAPTER
 if (TOKEN.length < 16) { console.error('set OPENPLAYTEST_ADAPTER_TOKEN to a random string of 16 characters or more'); process.exit(2); }
 (async () => {
   let h = await open({ init: CLEAN, wait: 300, offline: true }), sent = 0;
+  h.b.on('disconnected', () => process.exit(0)); // Playwright closes the browser when this program is told to stop, but leaves the program running
   const wait = ms => h.p.waitForTimeout(ms), probe = () => h.p.evaluate(() => Object.assign(__pvProbe(), { fps: PERF.shown, mem: performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null }));
   const buttons = () => h.p.evaluate(() => [...document.querySelectorAll('#nav button, #panel button')].filter(b => b.offsetParent).map(b => { const r = b.getBoundingClientRect(); return { id: b.dataset.k || b.textContent.trim(), role: 'button', name: b.textContent.trim().slice(0, 60), text: b.textContent.trim().slice(0, 60), visible: true, enabled: !b.disabled, bounds: [r.x, r.y, r.width, r.height].map(Math.round) }; }));
   const ACT = {

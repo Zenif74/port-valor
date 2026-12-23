@@ -5,9 +5,9 @@
 // Usage (repo root, server up):  node tests/playtest.js [S1,S4,...] [--out folder]
 // Exit code 1 on any failed check, console error, page error or unhandled rejection.
 const fs = require('fs'), path = require('path');
-const { open, SEEDED, CLEAN } = require('./lib');
+const { open, SEEDED, CLEAN, MANUAL } = require('./lib');
 const args = process.argv.slice(2), oi = args.indexOf('--out');
-const OUT = path.join(__dirname, 'playtest-results', oi >= 0 ? args[oi + 1] : ''), only = args.find((a, i) => /^S\d/.test(a) && i !== oi + 1);
+const OUT = path.resolve(__dirname, 'playtest-results', oi >= 0 ? args[oi + 1] : ''), only = args.find((a, i) => /^S\d/.test(a) && (oi < 0 || i !== oi + 1));
 fs.mkdirSync(OUT, { recursive: true });
 const probe = p => p.evaluate(() => __pvProbe()), adv = (p, ms) => p.evaluate(ms => { __pvAdvance(ms); return __pvProbe(); }, ms);
 // setup shared by the scenarios, run inside the page
@@ -52,14 +52,14 @@ const SC = {
   }],
   S2: ['Movement', async S => {
     const p = S.p; await S.free(); const a = await probe(p);
-    let inside = 0, dist = 0, last = a; const dirs = {};
+    let inside = 0, last = a; const dirs = {}, wall = {}, STEP = { KeyD: [1, 0], KeyS: [0, 1], KeyA: [-1, 0], KeyW: [0, -1] };
     for (const k of ['KeyD', 'KeyS', 'KeyA', 'KeyW']) {
       await p.keyboard.down(k); const s0 = await probe(p);
-      for (let i = 0; i < 20; i++) { const q = await adv(p, 100); dist += Math.hypot(q.x - last.x, q.y - last.y); last = q; if (await p.evaluate(() => inBuilding(player.x, player.y, 0) || isWater(player.x, player.y))) inside++; }
-      await p.keyboard.up(k); dirs[k] = Math.round(Math.hypot(last.x - s0.x, last.y - s0.y));
+      for (let i = 0; i < 20; i++) { const q = await adv(p, 100); last = q; if (await p.evaluate(() => inBuilding(player.x, player.y, 0) || isWater(player.x, player.y))) inside++; }
+      await p.keyboard.up(k); dirs[k] = Math.round(Math.hypot(last.x - s0.x, last.y - s0.y)); wall[k] = await p.evaluate(([x, y]) => { for (let d = 8; d <= 24; d += 2) if (inBuilding(player.x + x * d, player.y + y * d, 0)) return true; return false; }, STEP[k]);
     }
-    const fast = Object.values(dirs); S.data.dirs = dirs;
-    S.ok('two seconds of walking covers a plausible distance (96 units/s) in every direction', fast.every(d => d <= 200) && fast.filter(d => d > 120).length >= 3, dirs);
+    const fast = Object.values(dirs); S.data.dirs = dirs; S.data.wall = wall;
+    S.ok('two seconds of walking covers a plausible distance (96 units/s), or ends at the wall of a building', fast.every(d => d <= 200) && fast.filter(d => d > 120).length >= 3 && Object.keys(dirs).every(k => dirs[k] > 120 || wall[k]), { dirs, wall });
     S.ok('the player is never inside a building or in water', inside === 0, { samples: 80, inside });
     await adv(p, 400); const still = await probe(p), st2 = await adv(p, 500); S.ok('letting go stops the player', Math.hypot(st2.x - still.x, st2.y - still.y) < 3);
     await hudCheck(S);
@@ -110,7 +110,7 @@ const SC = {
     q = await p.evaluate(() => { for (let i = 0; i < 60; i++) crime('copkill'); __pvAdvance(100); return __pvProbe(); }); S.ok('the wanted level stops at five stars', q.wanted === 5, { wanted: q.wanted }); await hudCheck(S);
   }],
   S6: ['Story mission', async S => {
-    const p = S.p; await p.evaluate(() => { __pvAdvance(0); }); await p.click('#nav [data-k="story"]'); await p.click('#panel [data-k="begin"]'); let q = await adv(p, 300);
+    const p = S.p; await MANUAL(p); await p.click('#nav [data-k="story"]'); await p.click('#panel [data-k="begin"]'); let q = await adv(p, 300);
     S.ok('Begin enters the story city with chapter 1 on offer', q.state === 'story' && q.offer === 0 && !q.mission, { offer: q.offer });
     await p.keyboard.down('KeyD'); for (let i = 0; i < 60; i++) { q = await adv(p, 100); if (q.overlay === 'cutscene') break; } await p.keyboard.up('KeyD');
     S.ok('walking into the marker starts the intro', q.overlay === 'cutscene'); await S.shot('intro');
@@ -150,7 +150,7 @@ async function run(id) {
   const [name, fn] = SC[id], checks = [], t0 = Date.now(), S = { data: {} };
   S.ok = (claim, pass, info) => { checks.push({ claim, pass: !!pass, info }); };
   const h = await open({ init: CLEAN + SEEDED + "addEventListener('unhandledrejection', e => console.error('unhandled rejection: ' + (e.reason && e.reason.stack || e.reason)));", wait: 200, offline: true }); S.p = h.p; let before = null, after = null;
-  S.free = async () => { await h.p.evaluate(() => { __pvAdvance(0); }); await h.p.click('#nav [data-k="free"]'); before = await adv(h.p, 400); };
+  S.free = async () => { await MANUAL(h.p); await h.p.click('#nav [data-k="free"]'); before = await adv(h.p, 400); };
   S.shot = tag => h.p.screenshot({ path: path.join(OUT, `${id}${tag ? '-' + tag : ''}.jpg`), type: 'jpeg', quality: 60 });
   try { await h.p.evaluate(HELP); before = await probe(h.p); await fn(S); after = await probe(h.p); await S.shot(); } catch (e) { S.ok('the scenario runs to its end', false, String(e.stack || e).slice(0, 600)); try { after = await probe(h.p); await S.shot('error'); } catch (e2) { /* the page is gone */ } }
   const errors = h.errs.filter(e => !/net::ERR_FAILED/.test(e)); // the web font is blocked on purpose
